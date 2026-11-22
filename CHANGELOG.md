@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.12.0 (breaking)
+
+- **Every upstream parameter.** The solve now runs upstream's own Python module (`packingsolver` from
+  PyPI, pinned to one master commit) in a child process, instead of the bundled command-line binaries:
+  `OptimizeParameters` carries every field upstream binds (64 irregular, 36 box, 31 onedimensional, e.g.
+  `many_items_in_bins_threshold`, `periodic_packing_copies_threshold`, `tree_search_guides`, every
+  `ReductionParameters` switch), checked against the bindings by a test. Crash isolation, the hard kill,
+  `stall_timeout`, `first_solution_timeout`, `cancel` and `new_solution_callback` are unchanged.
+  `is_proven_optimal()` is upstream's own verdict. The wheel is pure Python.
+- Gone with the binaries (upstream's bindings lack them): `seed`, `anchor`, `anchor_x_weight`,
+  `anchor_y_weight`, `group_identical_bins`, `post_process_last_bin_maximum_number_of_items`,
+  `anytime_sequential_value_correction_growing_queue_maximum_number_of_iterations`.
+- **Three problems, one layout**: `pyckingsolver.irregular`, `pyckingsolver.box` (3D boxes) and
+  `pyckingsolver.onedimensional` (lengths in bars), each with `InstanceBuilder`, `OptimizeParameters`,
+  `optimize`, `Output`, `Solution`; `import pyckingsolver as ps` keeps the irregular names at the top
+  level. Box and onedimensional lengths are integers (upstream's type; a fractional one raises).
+- `optimize(instance, **overrides)` sets parameters inline.
+- Python 3.13 or newer.
+- Solver at upstream `fd246f7f` (`packingsolver==0.1.1382`): the tree search with maximal spaces inserts
+  blocks at all four corners of the bin for Knapsack and Feasibility.
+
 ## 0.11.6
 
 - C++ pin `20398b4f`: the tree searches (tree search, maximal spaces, periodic packing) keep each node's

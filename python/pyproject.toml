@@ -1,17 +1,17 @@
 [project]
 name = "pyckingsolver"
-version = "0.11.6"
-description = "Shapely-based Python interface for PackingSolver — 2D irregular bin packing & nesting"
-requires-python = ">=3.10"
+version = "0.12.0"
+description = "Shapely-based Python interface for PackingSolver: 2D irregular nesting, 3D box and 1D packing"
+requires-python = ">=3.13"
 readme = {file = "README.md", content-type = "text/markdown"}  # copied in from ../README.md before build; hatchling refuses paths outside the project
 license = "AGPL-3.0-or-later"
-license-files = ["LICENSE", "LICENSE.packingsolver"]  # copied in before build, like the readme above
+license-files = ["LICENSE"]  # copied in before build, like the readme above
 authors = [
     {name = "Hamza Yesilmen", email = "resmiyslmn@gmail.com"},
 ]
 keywords = [
     "packing", "nesting", "bin-packing", "cutting-stock",
-    "2d-packing", "irregular", "shapely", "geometry", "cnc", "laser-cutting",
+    "2d-packing", "3d-packing", "box-packing", "cutting-stock-1d", "irregular", "shapely", "geometry", "cnc", "laser-cutting",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -20,16 +20,16 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Mathematics",
     "Typing :: Typed",
 ]
 dependencies = [
     "shapely>=2.0",
+    "packingsolver==0.1.1382",  # upstream's own module, one release per master commit: the solver pin
 ]
 
 [project.urls]
@@ -45,4 +45,3 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["pyckingsolver"]
-artifacts = ["pyckingsolver/bin/*"]

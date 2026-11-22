@@ -8,7 +8,7 @@ from typing import Any
 
 from shapely.geometry import Polygon
 
-from pyckingsolver.shape import (
+from pyckingsolver.irregular.shape import (
     Point, Shape, ShapeElementOrientation, ShapeElementType, ShapeWithHoles, build_line_segment,
 )
 

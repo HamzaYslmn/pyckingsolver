@@ -1,34 +1,58 @@
 # pyckingsolver: Agent Knowledge
 
-Python wrapper over [fontanf/packingsolver](https://github.com/fontanf/packingsolver)'s irregular (2D
-nesting) solver. Wrapper `0.11.6`, submodule `extern/packingsolver` at `20398b4f`.
+Python front end to [fontanf/packingsolver](https://github.com/fontanf/packingsolver)'s irregular (2D
+nesting), box (3D) and onedimensional problems. Wrapper `0.12.0`; solver `packingsolver==0.1.1382` from
+PyPI (upstream master `fd246f7f`).
 
-**Design rule.** The API mirrors upstream's own Python module `packingsolver.irregular`
-(`extern/packingsolver/python/src/irregular.cpp`, `common.hpp`): same class, method, argument, field
-and enum member names. Where the bindings lack something the C++ has, follow the C++ name
-(`add_fixed_item`). Two deliberate differences: shapes are Shapely polygons, and `optimize()` runs the
-bundled `packingsolver_irregular` binary in a subprocess (crash isolation, a hard kill), so only what
-its CLI or instance JSON accepts is reachable. No compatibility layer for older APIs.
+**Design rule.** Each module mirrors upstream's own Python module of the same name
+(`extern/packingsolver/python/src/<problem>.cpp`, `common.hpp`): same class, method, argument, field and
+enum member names, and every bound parameter. Where the bindings lack something the C++ has, follow the
+C++ name (`add_fixed_item`). Deliberate differences: shapes may be Shapely polygons, the builder writes
+upstream's instance JSON, `optimize()` solves in a child process (crash isolation, a hard kill, stall and
+first-solution stops, cancel), and `optimize(instance, **overrides)` sets parameters inline. No
+compatibility layer for older APIs. `import pyckingsolver as ps` is irregular at the top level (base
+relies on it) plus `ps.irregular`, `ps.box`, `ps.onedimensional`.
+
+## MARK: The solver dependency
+
+- Upstream publishes every master commit to PyPI as `packingsolver==0.1.<commits on master>`: one
+  `cp312-abi3` wheel per platform (Windows x64/x86, manylinux_2_28 x86_64/aarch64, macOS arm64/x86_64),
+  HiGHS included. `git -C extern/packingsolver rev-list --count <commit>` gives a commit's version.
+- The pin in `python/pyproject.toml` is the solver version; the submodule is only the working checkout
+  for reading upstream and preparing PRs (it is no longer built). Moving the pin: bump it, `uv lock` in
+  `python/` and `test/`, run the checks (the parameter drift test catches new or removed fields).
+- Risk: each release adds ~30 MB and upstream has ~200 of them, near PyPI's default 10 GB project limit;
+  if old versions get pruned, an exact pin stops resolving. Fallback: build the same abi3 wheel from the
+  submodule (`uv build --wheel -C build-dir=<short path> -C cmake.define.PACKINGSOLVER_USE_CLP=OFF` under
+  `vcvars64` on Windows; a long build path fails cl.exe with C1083) and ship it ourselves.
 
 ## MARK: Version tags
 
 A release bump touches `python/pyproject.toml` `version`, `python/pyckingsolver/__init__.py`
 `__version__`, the `name = "pyckingsolver"` entry in `python/uv.lock` and `test/uv.lock`, the version
-line above, and a `CHANGELOG.md` entry. Pushing the tag `vX.Y.Z` builds the four wheels and publishes
-to PyPI (`.github/workflows/build.yml`).
+line above, and a `CHANGELOG.md` entry. Pushing the tag `vX.Y.Z` runs the checks on four OSes, builds one
+universal wheel and publishes it to PyPI (`.github/workflows/build.yml`).
 
 ## MARK: Layout
 
 ```
 python/pyckingsolver/
-├── __init__.py   # re-exports, __version__
-├── instance.py   # enums, InstanceBuilder (writes the instance JSON), Instance
-├── solve.py      # OptimizeParameters, optimize() (subprocess + poll loop), Output, Solution
-├── shape.py      # build_* helpers, Shapely <-> upstream shape JSON
-└── bin/          # the bundled binary (gitignored); else packingsolver_irregular on PATH
+├── __init__.py          # irregular at the top level, the three modules, __version__
+├── _core/
+│   ├── instance.py      # Objective, OptimizationMode, LinearProgrammingSolver, Instance, Builder base, lengths()
+│   ├── solve.py         # solve(): the child process, the poll loop and stops; Output; CsvSolution
+│   └── worker.py        # the child: upstream's module, every parameter set by name, solutions to files
+├── irregular/           # instance.py (builder, enums), shape.py, shapely_adapter.py, solve.py
+├── box/                 # instance.py (builder, Rotation, LeftoverMode), solve.py
+└── onedimensional/      # instance.py (builder), solve.py
 test/test_pyckingsolver.py   # the checks
-extern/packingsolver/        # upstream; the CLI is src/irregular/main.cpp
+extern/packingsolver/        # upstream's checkout (reading, PRs); not built
 ```
+
+Each `<problem>/solve.py` holds `Solution`, `ReductionParameters`, `OptimizeParameters` and `optimize`.
+The parameter classes list every upstream field explicitly (autocompletion); `None` keeps upstream's
+default. They were generated from the bindings; after a pin move, regenerate or edit them until
+`test_every_parameter_is_exposed` passes.
 
 ## MARK: Wire format
 
@@ -48,55 +72,39 @@ extern/packingsolver/        # upstream; the CLI is src/irregular/main.cpp
   `bl_corner`. Certificate items also carry their placed shapes, which `shape_scaled` reads. Fixed items
   come back with the packed ones, carrying `fixed_item_pos` (since `d982595c`), which `is_fixed` reads.
 
-## MARK: OptimizeParameters to CLI flags (`solve.py::_flags`)
+## MARK: The child solve (`_core/solve.py`, `_core/worker.py`)
 
-- Each field outside `_NOT_FLAGS` that is not None becomes `--field-name` (kebab case); bools go as
-  `1`/`0`, enums by value. Four renames (`_RENAMED`): `log_path` `--log`, `json_search_tree_path`
-  `--json-search-tree`, `memory_limit_megabytes` `--memory-limit`, `linear_programming_solver_name`
-  `--linear-programming-solver`. None keeps the binary's default.
-- Always sent: `--input`, `--certificate`, `--output`, `--verbosity-level` (0), and `--time-limit` when
-  finite. `linear_programming_solver_name` defaults to `Highs`: upstream's default is CLP, which the
-  build leaves out, and a run that needs an LP then fails "no linear programming solver found".
-- `reduction_parameters.reduce` None sends nothing, except `--reduce 0` when any bin type has fixed
-  items: reduction merges identical item types and a pinned merged type throws "fixed item type id not
-  found in sub-instance mapping" (measured on `8b083c66`: exit 1 with reduce on, solves with it off).
-- `--use-tree-search 1` is sent for a Knapsack with any `copies_min > 0` when no `use_*` is set: the
-  tree search with maximal spaces, which auto-selection may pick since `a7c579e5`, ignores `copies_min`
-  (measured on `da9cc8f52`: 100x100 bin, a 90x90 with `copies_min=1` and 25 20x20s gives an empty
-  solution there, the forced item with tree search). This also skips periodic packing for that run.
-- Any `use_*` set True skips upstream's automatic selection (`optimize.cpp`), so only the chosen
-  algorithms run. False equals None (every upstream default is false).
-- `group_identical_bins` and `anchor` are applied by `main.cpp` after `optimize`, to the final
-  certificate only. `main.cpp` tests `--group-identical-bins` by presence, so False still groups.
-- Builder-side CLI options (objective, spacings, leftover, unweighted, continuous rotations) are never
-  sent; the builder writes them into the JSON. `--item-bin-minimum-spacing` is declared but `main.cpp`
-  never applies it; the per-bin JSON field works. Dead options: `log2stderr` (`main.cpp` reads
-  `log-to-stderr`) and `only-write-at-the-end` (the stream needs every certificate).
-  `test_every_cli_option_is_reachable` fails on any drift between `main.cpp` and these sets.
+- The parent writes `instance.json` and `parameters.json` (every field not None; enums by member name,
+  `reduction_parameters` as a dict, an infinite time limit left out) and runs `python -I worker.py`.
+  `-P` and the file path keep the child to the standard library plus `packingsolver` (no Shapely, no
+  pyckingsolver import; `-P` rather than `-I` so a `--user` or `PYTHONPATH` install still resolves): start-up is ~66 ms of the ~120 ms a trivial solve costs (the old binary: 31 ms).
+- The worker reads the instance with upstream's own JSON reader (fixed items included), sets each
+  parameter with `setattr` (a misspelt name raises in the parent already, through `dataclasses.replace`
+  or the dataclass constructor), and on each new best solution writes `<n>.cert` (upstream's
+  certificate: JSON for irregular, CSV for box and onedimensional) then `<n>.json` (`output.to_json()`
+  plus `IsProvenOptimal`). Each goes under a temporary name, renamed to a name never used before: the
+  parent never reads a half-written file, and never holds open a file being replaced (Windows refuses).
+  After `optimize` returns it writes the final output once more (bounds and optimality settled).
+- The parent polls every 50 ms for the highest `<n>.json`: one directory listing, the pair read only when a
+  newer one appears, the older pairs deleted then (by the parent: a failed delete in the child would end
+  the solve). Progress is a certificate holding items whose
+  text differs from the last one: upstream reports an empty starting solution at once (it started the
+  stall clock early and a loaded run returned it), and a final rewrite with fresher bounds is not new. `new_solution_callback(output)` runs
+  on the calling thread, once per new layout. Stops: `stall_timeout` after the last new layout,
+  `first_solution_timeout` with none, `time_limit + 30` s as a hard deadline; each kills the child and
+  returns the last solution read. `cancel.is_set()` kills it and raises `OptimizeCancelled`; a non-zero
+  exit raises RuntimeError with the child's output; any exception or Ctrl+C kills the child.
+- `is_proven_optimal()` is upstream's own verdict. Nothing found: a solution with 0 bins.
+- Irregular defaults kept from the CLI days, as parameter values: `reduction_parameters.reduce=False` when
+  a bin type has fixed items (upstream's reduction drops the type mapping fixed items need, and the build
+  throws), and `use_tree_search=True` for a Knapsack with `copies_min > 0` and no `use_*` set (the
+  maximal-spaces search ignores `copies_min`; box honours it, measured).
+- Lost with the command-line binaries (their `main.cpp` has them, the bindings do not): `seed`,
+  `anchor`, `anchor_x_weight`, `anchor_y_weight`, `group_identical_bins`,
+  `post_process_last_bin_maximum_number_of_items`,
+  `anytime_sequential_value_correction_growing_queue_maximum_number_of_iterations`. Base used none.
 
-## MARK: Streaming, watchdog, callback (`solve.py::_run`)
-
-- `main.cpp`'s callback writes the output JSON, then the certificate, on each new best solution
-  (`Solution::write`: truncate, `setw(4)` JSON, newline; an empty solution is `null`). A file caught
-  mid-rewrite is empty or cut, so text counts as a layout only when it ends with `\n}\n`.
-- One 50 ms poll loop: a `stat()` per poll, a read only when mtime or size moved. Progress is a complete
-  layout whose text differs from the last one (bound updates rewrite the same layout), dated by the
-  file's mtime clamped to at most 1 s back.
-- `new_solution_callback(output)` runs on the calling thread inside that loop (a slow callback delays
-  the kills), once per new layout, plus once at exit if the final certificate differs (e.g. after
-  `anchor`). Its `Output` pairs the certificate with the output JSON's last `IntermediaryOutputs`
-  entry, so metrics and bounds are provisional (0 and None if that file was caught mid-write).
-- Stops: `stall_timeout` s after the last new layout, `first_solution_timeout` s with none, and
-  `time_limit + 30` s as a hard deadline. Each kills the binary and returns a normal `Output` built from
-  the last complete certificate read, never the file on disk. `cancel.is_set()` kills it and raises
-  `OptimizeCancelled`. A non-zero exit raises RuntimeError with the binary's output. Any exception or
-  Ctrl+C kills the child.
-- Nothing found: an `Output` whose solution has 0 bins. Infeasible: `output.is_proven_infeasible`.
-  `is_proven_optimal()` compares solution value and bound in Python; it is False for Feasibility,
-  leftovers, OpenDimensionXY and an empty solution (upstream also counts a proven-infeasible run and
-  the knapsack goal).
-
-## MARK: Upstream limits (measured on the `8b083c66` binary)
+## MARK: Upstream limits (measured on the `8b083c66` binary, still the same solver code)
 
 - **A pinned item's holes can stay empty.** A 150x100 KNAPSACK bin with a pinned 150x100 plate (four
   R=12 holes) and 8 R=8 discs, tree search, places 0 discs at the default approximation ratio and 4 at
@@ -118,33 +126,20 @@ extern/packingsolver/        # upstream; the CLI is src/irregular/main.cpp
   mean item height and bin width / mean item width both exceed 4 (`many_items_in_section_threshold`).
 - `set_item_item_minimum_spacing` is the true gap between items (checked); never pre-buffer shapes.
 
-## MARK: Upstream features the CLI cannot reach
+## MARK: box and onedimensional
 
-Not set by `main.cpp` (verify against it after a submodule move): `tree_search_guides`,
-`many_items_in_bins_threshold`, `many_items_in_section_threshold`, `many_item_type_copies_factor`, `periodic_packing_copies_threshold`,
-`periodic_packing_max_items_threshold`, `post_process`,
-`benders_decomposition_subproblem_tree_search_queue_size`, `tree_search_relative_positions_growing_subsets`,
-`not_anytime_benders_decomposition_number_of_iterations`, `maximum_size_of_the_solution_pool`,
-`mps_prefix`, `log_to_stderr`. Quality rules exist only through C++ `add_quality_rule`; the JSON reader
-has no key for them. The Knitro engines and `use_global_nonlinear_programming` (SCIP) need solvers the
-build leaves off (CMake defaults).
-
-## MARK: Building the binary
-
-```bash
-cd extern/packingsolver
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPACKINGSOLVER_BUILD_TEST=OFF -DPACKINGSOLVER_USE_CLP=OFF
-cmake --build build --target PackingSolver_irregular_main
-cp build/src/irregular/packingsolver_irregular[.exe] ../../python/pyckingsolver/bin/
-```
-
-Windows: run it after MSVC BuildTools `vcvars64.bat`, with Ninja on PATH. Linux also needs
-`ninja-build liblapack-dev libbz2-dev`. `-DPACKINGSOLVER_USE_CLP=OFF` is load bearing (licence, ARM
-linking), hence the `Highs` default. CI builds `win_amd64`, `manylinux_2_39_x86_64`,
-`manylinux_2_39_aarch64` and `macosx_15_0_arm64` wheels, retagged with `uvx wheel tags`.
-
-After moving the submodule: rebuild, re-bundle, diff `main.cpp`'s options and `optimize.hpp`'s
-`OptimizeParameters` against `solve.py`, and run the checks.
+- Same shape as irregular: the builder writes upstream's instance JSON (`x`/`y`/`z` or `length` per bin
+  and item type, top-level `objective`, `leftover_mode`, `static_stability`, goals) and `optimize()` runs
+  the same child solve.
+- Their certificates are CSV (`TYPE,ID,COPIES,BIN,...`, a `BIN` row then its `ITEM` rows), parsed by
+  `_core.solve.CsvSolution`.
+- Lengths are integers (`Length` is int64 in both): upstream's JSON reader would cut `5.5` to `5`
+  silently, so `_core.instance.lengths` refuses a fractional one and positions come back as `int`.
+- A bin type has one copy unless told otherwise: a bin packing with too few copies returns empty.
+- Builder methods upstream binds but the instance JSON cannot carry, listed in the test (`no_json`):
+  the CSV `read_bin_types` / `read_item_types` / `read_parameters`, `set_weight_tolerance` (no key;
+  derived from the bins), box `set_item_types_profits_auto` (needs defaults resolved in C++: item weights,
+  infinite copies), onedimensional `add_item_type_precedence` (no key). Quality rules (irregular) likewise.
 
 ## MARK: Checks
 
@@ -152,7 +147,10 @@ After moving the submodule: rebuild, re-bundle, diff `main.cpp`'s options and `o
 cd test && uv run python test_pyckingsolver.py
 ```
 
-About 14 s: the instance JSON (rings, bin holes as defects, sweeps, read/write), CLI option drift
-(71 options: 56 parameters, 8 builder, 5 wired), holes plus spacing plus pose against the certificate,
-`copies_min`, resources, pins with reduction off, infeasibility, `new_solution_callback` with an early
-stop, cancel, and the watchdog on stand-in child processes.
+About 30 s: the instance JSON (rings, bin holes as defects, sweeps, read/write); every parameter as
+upstream binds it (64 irregular, 36 box, 31 onedimensional, plus the reduction switches), a misspelt one
+raising, and `periodic_packing_copies_threshold` visibly moving a run; holes plus spacing plus pose
+against the certificate, `copies_min`, resources, pins with reduction off, infeasibility,
+`new_solution_callback` with an early stop, cancel; box and onedimensional bin packings checked for
+bounds and overlaps, a box that fits only turned, box `copies_min`, the fractional-length refusal; the
+watchdog on stand-in child processes.

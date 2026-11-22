@@ -1,32 +1,21 @@
-"""pyckingsolver: packingsolver's irregular problem, used like upstream's Python module::
+"""pyckingsolver: packingsolver's irregular (2D), box (3D) and onedimensional problems, used like upstream's own
+`packingsolver` modules, with Shapely polygons welcome::
 
     import pyckingsolver as ps
 
-    instance_builder = ps.InstanceBuilder()
-    instance_builder.set_objective(ps.Objective.Knapsack)
-    instance_builder.add_bin_type(ps.build_rectangle(1000, 500))
-    instance_builder.add_item_type(ps.build_circle(40), copies=10)          # a native shape: exact arcs
-    instance_builder.add_item_type(shapely_polygon, copies=5,               # or a Shapely polygon
-                                   allowed_rotations=[(0, 0, False), (90, 90, False)])
-    instance = instance_builder.build()
+    ib = ps.InstanceBuilder()                       # irregular, the default problem
+    ib.set_objective(ps.Objective.Knapsack)
+    ib.add_bin_type(ps.build_rectangle(1000, 500))
+    ib.add_item_type(shapely_polygon, copies=5)
+    output = ps.optimize(ib.build(), time_limit=30)
 
-    parameters = ps.OptimizeParameters()
-    parameters.time_limit = 30
-    parameters.new_solution_callback = lambda output: print(output.solution.profit())
-    output = ps.optimize(instance, parameters)
+    ps.box.InstanceBuilder()                        # 3D boxes
+    ps.onedimensional.InstanceBuilder()             # lengths in bars
+
+Each module has the same five names: `InstanceBuilder`, `OptimizeParameters`, `optimize`, `Output`, `Solution`.
 """
 
-from pyckingsolver.instance import (
-    Instance, InstanceBuilder, LeftoverMode, LinearProgrammingSolver, LocalSearchWeightingScheme, Objective,
-    OptimizationMode,
-)
-from pyckingsolver.shape import (
-    Point, Shape, ShapeElement, ShapeElementOrientation, ShapeElementType, ShapeWithHoles, build_circle,
-    build_circular_arc, build_line_segment, build_path, build_rectangle, build_shape, build_square, build_triangle,
-)
-from pyckingsolver.shapely_adapter import from_shapely, to_shapely
-from pyckingsolver.solve import (
-    OptimizeCancelled, OptimizeParameters, Output, ReductionParameters, Solution, SolutionBin, SolutionItem, optimize,
-)
+from pyckingsolver import box, irregular, onedimensional
+from pyckingsolver.irregular import *  # noqa: F403  the irregular names at the top level
 
-__version__ = "0.11.6"
+__version__ = "0.12.0"

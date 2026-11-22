@@ -1,4 +1,4 @@
-"""MARK: pyckingsolver checks: the instance JSON, what the binary does with it, the native callback, the watchdog.
+"""MARK: pyckingsolver checks: the instance JSON, every upstream parameter, what the solver does, the watchdog.
 
 Usage:  cd test && uv run python test_pyckingsolver.py
 """
@@ -16,16 +16,15 @@ from shapely.affinity import rotate, scale, translate
 from shapely.geometry import Point, Polygon, box
 
 import pyckingsolver as ps
-import pyckingsolver.solve as opt
+import pyckingsolver._core.solve as core
 
-MAIN_CPP = Path(__file__).resolve().parents[1] / "extern/packingsolver/src/irregular/main.cpp"
 PLATE = Polygon(box(0, 0, 150, 100).exterior,
                 [Point(x, y).buffer(12, 16).exterior for x in (25, 125) for y in (25, 75)])
 DISC = Point(8, 8).buffer(8, 16)  # a Shapely disc anchored at the origin
 
 
-def params(**kw):
-    p = ps.OptimizeParameters()
+def params(module=ps, **kw):
+    p = module.OptimizeParameters()
     p.time_limit, p.stall_timeout = 10, 2
     for k, v in kw.items():
         setattr(p, k, v)
@@ -71,21 +70,50 @@ def test_instance_json():
     print("   instance JSON: CCW rings, no Z, bin holes as defects, set_* sweeps, read/write round trip")
 
 
-def test_every_cli_option_is_reachable():
-    """Each main.cpp option is an OptimizeParameters field, an InstanceBuilder method, or wired by optimize()."""
-    cli = set(re.findall(r'^\s*\("([a-z0-9-]+)[,"]', MAIN_CPP.read_text(), re.M))
-    p = ps.OptimizeParameters()
-    for f in opt.fields(p):
-        if f.name not in opt._NOT_FLAGS:
-            setattr(p, f.name, 1)
-    p.reduction_parameters.reduce = True
-    sent = {a[2:] for a in opt._flags(p, ps.Instance({"bin_types": []})) if a.startswith("--")}
-    wired = {"input", "certificate", "output", "time-limit", "verbosity-level"}
-    builder = {"objective", "item-bin-minimum-spacing", "item-item-minimum-spacing", "leftover-mode",
-               "leftover-all-bins", "bin-unweighted", "unweighted", "continuous-rotations"}
-    dead = {"log2stderr", "only-write-at-the-end"}  # main.cpp reads log-to-stderr; the stream is always on
-    assert cli == sent | wired | builder | dead, f"flag drift: {sorted(cli ^ (sent | wired | builder | dead))}"
-    print(f"   {len(cli)} CLI options: {len(sent)} parameters, {len(builder)} builder, {len(wired)} wired")
+def test_every_parameter_is_exposed():
+    """Each module's OptimizeParameters and ReductionParameters carry exactly upstream's bound fields, and a
+    parameter the old command line never reached changes the run."""
+    import dataclasses
+    import importlib
+    ours = {"new_solution_callback", "stall_timeout", "first_solution_timeout", "cancel"}
+    counts = []
+    for name in ("irregular", "box", "onedimensional"):
+        up = importlib.import_module(f"packingsolver.{name}").OptimizeParameters()
+        mine = getattr(ps, name)
+        bound = {k for k in dir(up) if not k.startswith("_")} - {"new_solution_callback"}
+        fields = {f.name for f in dataclasses.fields(mine.OptimizeParameters)} - ours
+        assert fields == bound, f"{name} parameter drift: {sorted(fields ^ bound)}"
+        r_bound = {k for k in dir(up.reduction_parameters) if not k.startswith("_")}
+        r_fields = {f.name for f in dataclasses.fields(mine.ReductionParameters)}
+        assert r_fields == r_bound, f"{name} reduction drift: {sorted(r_fields ^ r_bound)}"
+        counts.append(len(fields))
+    # Builder methods upstream binds and the instance JSON cannot carry (or that the JSON replaces):
+    no_json = {"read_bin_types", "read_item_types", "read_parameters",  # the CSV input; the JSON is ours
+               "set_weight_tolerance",  # no JSON key: upstream derives it from the bins
+               "set_item_types_profits_auto",  # needs defaults upstream resolves in C++ (weights, infinite copies)
+               "add_item_type_precedence"}  # no JSON key
+    for name in ("irregular", "box", "onedimensional"):
+        up = {k for k in dir(importlib.import_module(f"packingsolver.{name}").InstanceBuilder) if not k.startswith("_")}
+        mine = {k for k in dir(getattr(ps, name).InstanceBuilder) if not k.startswith("_")}
+        assert up - mine <= no_json, f"{name} builder lacks {sorted(up - mine - no_json)}"
+    try:
+        ps.optimize(ps.InstanceBuilder().build(), not_a_parameter=1)
+        raise AssertionError("a misspelt parameter was accepted")
+    except TypeError:
+        pass
+
+    ib = ps.InstanceBuilder()
+    ib.set_objective(ps.Objective.Knapsack)
+    ib.add_bin_type(ps.build_rectangle(1000, 1000))
+    for k in range(20):
+        ib.add_item_type(ps.build_shape([(0, 0), (30 + k, 0), (30 + k, 20), (10, 28 + k % 5), (0, 20)]), copies=60)
+    instance = ib.build()
+    periodic = ps.optimize(instance, time_limit=3).solution.number_of_items()
+    other = ps.optimize(instance, time_limit=3, periodic_packing_copies_threshold=10**6,
+                        optimization_mode=ps.OptimizationMode.Anytime).solution.number_of_items()
+    assert periodic != other, "periodic_packing_copies_threshold had no effect"
+    print(f"   parameters: {counts} fields as upstream binds them (irregular, box, onedimensional); "
+          f"periodic_packing_copies_threshold moves a run {periodic} -> {other} items; a misspelt name raises")
 
 
 def test_native_shapes():
@@ -113,7 +141,7 @@ def test_native_shapes():
           f"closest gap {gap:.3f} (spacing 2)")
 
 
-# MARK: what the binary does
+# MARK: what the solver does
 
 
 def test_holes_spacing_and_pose():
@@ -187,50 +215,103 @@ def test_new_solution_callback_and_cancel():
     print(f"   new_solution_callback: {len(outputs)} outputs, stopped at {elapsed:.1f} of 20 s; cancel raises")
 
 
+# MARK: box and onedimensional
+
+
+def test_box_and_onedimensional():
+    psb = ps.box
+    ib = psb.InstanceBuilder()
+    ib.set_objective(ps.Objective.BinPacking)
+    ib.add_bin_type(10, 10, 10, copies=10)  # one copy by default
+    ib.add_item_type(5, 5, 5, copies=9)
+    ib.add_item_type(10, 5, 2, copies=2, rotations=[psb.Rotation.XYZ, psb.Rotation.ZYX])
+    s = psb.optimize(ib.build(), params(psb, time_limit=5)).solution
+    assert s.number_of_items() == 11 and s.number_of_bins() == 2 and s.item_copies(1) == 2, s
+    sizes = {0: (5, 5, 5), 1: (10, 5, 2)}
+    for b in s.bins:
+        boxes = []
+        for i in b.items:
+            d = sizes[i.item_type_id] if i.rotation == psb.Rotation.XYZ else sizes[i.item_type_id][::-1]
+            boxes.append([(c, c + l) for c, l in zip((i.bl_corner.x, i.bl_corner.y, i.bl_corner.z), d)])
+            assert all(0 <= lo and hi <= 10 for lo, hi in boxes[-1]), "an item past the bin"
+        for u, v in combinations(boxes, 2):
+            assert any(a[1] <= b[0] or b[1] <= a[0] for a, b in zip(u, v)), "two items overlap"
+
+    ib = psb.InstanceBuilder()
+    ib.set_objective(ps.Objective.Knapsack)
+    ib.add_bin_type(10, 10, 20)
+    ib.add_item_type(20, 5, 5, rotations=[psb.Rotation.XYZ, psb.Rotation.ZYX])  # fits only turned
+    s = psb.optimize(ib.build(), params(psb, time_limit=5)).solution
+    assert s.number_of_items() == 1 and s.bin(0).items[0].rotation == psb.Rotation.ZYX, "rotations ignored"
+
+    ib = psb.InstanceBuilder()
+    ib.set_objective(ps.Objective.Knapsack)
+    ib.add_bin_type(100, 100, 10)
+    big = ib.add_item_type(90, 90, 10, profit=1, copies_min=1)
+    ib.add_item_type(20, 20, 10, profit=50, copies=25)
+    assert psb.optimize(ib.build(), params(psb, time_limit=5)).solution.item_copies(big) == 1, "copies_min ignored"
+    try:
+        ib.add_item_type(5.5, 5, 5)
+        raise AssertionError("a fractional length reached the JSON")
+    except ValueError:
+        pass
+
+    ps1 = ps.onedimensional
+    ib = ps1.InstanceBuilder()
+    ib.set_objective(ps.Objective.BinPacking)
+    ib.add_bin_type(6000, copies=10)
+    ib.add_item_type(1500, copies=7)
+    ib.add_item_type(2900, copies=2)
+    out = ps1.optimize(ib.build(), params(ps1, time_limit=5))
+    s = out.solution
+    assert s.number_of_items() == 9 and s.number_of_bins() == 3 and out.is_proven_optimal(), s
+    for b in s.bins:
+        spans = sorted((i.start, i.start + (1500, 2900)[i.item_type_id]) for i in b.items)
+        assert spans[-1][1] <= 6000 and all(x[1] <= y[0] for x, y in zip(spans, spans[1:])), spans
+
+    print("   box: 11 boxes in 2 bins inside and not overlapping, rotations and copies_min honoured; "
+          "onedimensional: 9 lengths in 3 bars, proven optimal")
+
+
 # MARK: watchdog, on stand-in children (deterministic and fast)
 
 _SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 
 
-def _writer(path, texts, gap):
-    """A child writing each text to `path`, `gap` apart, then hanging: a stalling solve."""
-    return [sys.executable, "-c", f"import time,pathlib\np=pathlib.Path(r'{path}')\n"
-            f"for t in {texts!r}:\n    p.write_text(t)\n    time.sleep({gap})\ntime.sleep(30)"]
-
-
-def _certificate(items):
-    """The binary's layout: indent 4, the top-level brace alone on the last line."""
-    return json.dumps({"bins": [{"id": 0, "copies": 1, "items": [
-        {"id": 0, "x": i, "y": 0, "angle": 0, "mirror": False} for i in range(items)]}]}, indent=4) + "\n"
+def _writer(out, certs, gap, items=None):
+    """A child writing each certificate as the worker does (`<n>.cert`, then `<n>.json` last), `gap` apart, then
+    hanging: a stalling solve. `items[n]` is the n-th solution's item count (default n + 1)."""
+    items = items or list(range(1, len(certs) + 1))
+    return [sys.executable, "-c", f"import json,os,time\nout=r'{out}'\n"
+            f"for n,(c,k) in enumerate(zip({certs!r},{items!r}),1):\n"
+            f"    open(os.path.join(out,f'{{n}}.cert'),'w').write(c)\n"
+            f"    open(os.path.join(out,f'{{n}}.json'),'w').write(json.dumps({{'Solution':{{'NumberOfItems':k}}}}))\n"
+            f"    time.sleep({gap})\ntime.sleep(30)"]
 
 
 def _watch(cmd_for, stall=None, first=None):
     seen = []
     with tempfile.TemporaryDirectory() as tmp:
-        cert = Path(tmp) / "solution.json"
+        out = Path(tmp)
         t0 = time.monotonic()
-        code, _, text = opt._run(cmd_for(cert), cert, 60, stall, first, None, seen.append)
-        return code, text, time.monotonic() - t0, cert.read_text() if cert.exists() else None, seen
+        code, _, found = core._run(cmd_for(out), core._Latest(out), 60, stall, first, None, seen.append)
+        return code, found and found[0], time.monotonic() - t0, [f[0] for f in seen]
 
 
 def test_watchdog():
-    code, text, t, _, _ = _watch(lambda c: _SLEEP, first=1.0)
+    code, text, t, _ = _watch(lambda o: _SLEEP, first=1.0)
     assert code == 0 and text is None and t < 5, "a wedged solve stops at first_solution_timeout"
 
-    certs = [_certificate(i + 1) for i in range(3)]
-    code, text, t, _, seen = _watch(lambda c: _writer(c, certs, 0.3), stall=1.5)
+    certs = [f"layout {i}" for i in range(3)]
+    code, text, t, seen = _watch(lambda o: _writer(o, certs, 0.3), stall=1.5)
     assert code == 0 and text == certs[-1] and 1.5 <= t < 6 and seen == certs, "each new layout, last one kept"
 
-    _, text, t, _, _ = _watch(lambda c: _writer(c, ["null"], 0.1), stall=10, first=1.0)
-    assert text is None and t < 3, "the null written at t~0 is not a layout"
-    _, _, t, _, seen = _watch(lambda c: _writer(c, [_certificate(1)] * 8, 0.3), stall=1.0)
+    _, _, t, seen = _watch(lambda o: _writer(o, ["same"] * 8, 0.3), stall=1.0)
     assert t < 2.5 and len(seen) == 1, "rewrites of one layout (bound updates) are not progress"
 
-    cert = _certificate(2)
-    torn = cert[:cert.index("}") + 1]
-    _, text, _, on_disk, _ = _watch(lambda c: _writer(c, [cert, torn], 0.3), stall=1.0)
-    assert on_disk == torn and text == cert, "a stop mid-rewrite keeps the last complete certificate"
-    print("   watchdog: first/stall stops, null and bound rewrites ignored, torn file ignored")
+    _, text, _, seen = _watch(lambda o: _writer(o, ["empty", "layout"], 1.6, items=[0, 5]), stall=1.0)
+    assert text == "layout" and seen == ["layout"], "the empty starting solution started the stall clock"
+    print("   watchdog: first/stall stops, each new layout once, bound rewrites and the empty start ignored")
 
 
 if __name__ == "__main__":

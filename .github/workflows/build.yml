@@ -8,101 +8,59 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
-# MARK: - Build wheels for Win x64, Linux x64, Linux ARM64 (RPi),
-#         and macOS ARM64 (Apple Silicon).
-#
-# Notes:
-# - We disable CLP everywhere because the upstream prebuilt is x86_64-only
-#   (breaks ARM linking) and HiGHS is the default LP solver anyway.
-# - We skip C++ unit tests for speed.
-# - Ninja keeps the build fast and uniform across all platforms.
-# - Wheels are retagged after build to declare their platform.
+# pyckingsolver is pure Python: the solver is upstream's own `packingsolver` wheel (one release per master
+# commit, pinned in python/pyproject.toml). So CI only runs the checks on each OS and supported Python, then
+# builds one universal wheel and publishes it on a tag.
 jobs:
-  build-wheel:
+  test:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-latest,  tag: win_amd64,                bin: packingsolver_irregular.exe }
-          - { os: ubuntu-24.04,    tag: manylinux_2_39_x86_64,    bin: packingsolver_irregular     }
-          - { os: ubuntu-24.04-arm,tag: manylinux_2_39_aarch64,   bin: packingsolver_irregular     }
-          - { os: macos-15,        tag: macosx_15_0_arm64,        bin: packingsolver_irregular     }
+        os: [windows-latest, ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        python: ["3.13", "3.14", "3.15"]
 
     steps:
     - uses: actions/checkout@v7
-      with: { submodules: recursive }
 
     - uses: astral-sh/setup-uv@v10.3.0
 
-    # System deps (LAPACK/BZ2 for Linux; Ninja everywhere)
-    - name: Install Ninja + system deps (Linux)
-      if: runner.os == 'Linux'
-      run: sudo apt-get update && sudo apt-get -y install ninja-build liblapack-dev libbz2-dev
-
-    - name: Install Ninja (macOS)
-      if: runner.os == 'macOS'
-      run: brew install ninja
-
-    - name: Install Ninja (Windows)
-      if: runner.os == 'Windows'
-      uses: seanmiddleditch/gha-setup-ninja@v6
-
-    # Make MSVC visible to Ninja on Windows
-    - name: Set up MSVC (Windows)
-      if: runner.os == 'Windows'
-      uses: ilammy/msvc-dev-cmd@v1
-
-    # Cache the C++ build (keyed on solver sources) for fast incremental CI
-    - name: Cache CMake build
-      uses: actions/cache@v6
-      with:
-        path: extern/packingsolver/build
-        key: pkgsolver-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('extern/packingsolver/**/CMakeLists.txt', 'extern/packingsolver/**/*.cpp', 'extern/packingsolver/**/*.hpp') }}
-        restore-keys: pkgsolver-${{ runner.os }}-${{ runner.arch }}-
-
-    - name: Configure & build C++ solver (Ninja, Release, irregular only)
-      working-directory: extern/packingsolver
+    - name: Run the checks
+      working-directory: test
       run: |
-        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPACKINGSOLVER_BUILD_TEST=OFF -DPACKINGSOLVER_USE_CLP=OFF
-        cmake --build build --target PackingSolver_irregular_main --parallel
+        cp ../README.md ../python/README.md && cp ../LICENSE ../python/LICENSE  # the editable build needs both
+        uv run --python ${{ matrix.python }} python test_pyckingsolver.py
 
-    - name: Bundle solver binary into the Python package
-      shell: bash
-      run: |
-        mkdir -p python/pyckingsolver/bin
-        cp "extern/packingsolver/build/src/irregular/${{ matrix.bin }}" python/pyckingsolver/bin/
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
 
-    - name: Build wheel
+    - uses: astral-sh/setup-uv@v10.3.0
+
+    - name: Build wheel and sdist
       working-directory: python
       run: |
         cp ../README.md README.md
         cp ../LICENSE LICENSE
-        cp ../extern/packingsolver/LICENSE LICENSE.packingsolver
-        uv build --wheel -o ../dist
-
-    - name: Tag wheel with platform
-      shell: bash
-      run: |
-        whl=$(ls dist/*.whl)
-        uvx wheel tags --remove --platform-tag ${{ matrix.tag }} "$whl"
+        uv build -o ../dist
 
     - uses: actions/upload-artifact@v7
       with:
-        name: wheel-${{ matrix.os }}-${{ runner.arch }}
-        path: dist/*.whl
+        name: dist
+        path: dist/*
 
   # MARK: - Publish to PyPI on tag push
   publish:
-    needs: build-wheel
+    needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: pypi
     permissions: { id-token: write }
     steps:
     - uses: actions/download-artifact@v8
-      with: { path: dist, merge-multiple: true }
+      with: { name: dist, path: dist }
 
     - uses: pypa/gh-action-pypi-publish@release/v1
       with: { packages-dir: dist }
-# __PYCK_END__
