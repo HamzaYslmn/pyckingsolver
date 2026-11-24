@@ -8,7 +8,7 @@ from typing import Any
 
 from shapely.geometry import MultiPolygon, Polygon
 
-from pyckingsolver._core.instance import Builder
+from pyckingsolver.wrapper.instance import Builder
 from pyckingsolver.irregular.shape import Shape, ShapeWithHoles
 from pyckingsolver.irregular.shapely_adapter import polygon_json
 

@@ -38,9 +38,12 @@ universal wheel and publishes it to PyPI (`.github/workflows/build.yml`).
 ```
 python/pyckingsolver/
 ├── __init__.py          # irregular at the top level, the three modules, __version__
-├── _core/
+├── wrapper/             # shared by the three modules
 │   ├── instance.py      # Objective, OptimizationMode, LinearProgrammingSolver, Instance, Builder base, lengths()
-│   ├── solve.py         # solve(): the child process, the poll loop and stops; Output; CsvSolution
+│   ├── solve.py         # solve(): the parameters to the child, its result; Output
+│   ├── child.py         # run(): the poll loop, the stops, the kill; ChildParameters, Latest, OptimizeCancelled
+│   ├── pause.py         # Pause: freeze and thaw the child, the clock without its pauses
+│   ├── csv_solution.py  # CsvSolution: the box and onedimensional certificates
 │   └── worker.py        # the child: upstream's module, every parameter set by name, solutions to files
 ├── irregular/           # instance.py (builder, enums), shape.py, shapely_adapter.py, solve.py
 ├── box/                 # instance.py (builder, Rotation, LeftoverMode), solve.py
@@ -51,7 +54,7 @@ extern/packingsolver/        # upstream's checkout (reading, PRs); not built
 
 Each `<problem>/solve.py` holds `Solution`, `ReductionParameters`, `OptimizeParameters` and `optimize`.
 The parameter classes list every upstream field explicitly (autocompletion); `None` keeps upstream's
-default. They were generated from the bindings; after a pin move, regenerate or edit them until
+default; our own four come from `wrapper.child.ChildParameters`. They were generated from the bindings; after a pin move, regenerate or edit them until
 `test_every_parameter_is_exposed` passes.
 
 ## MARK: Wire format
@@ -72,7 +75,7 @@ default. They were generated from the bindings; after a pin move, regenerate or 
   `bl_corner`. Certificate items also carry their placed shapes, which `shape_scaled` reads. Fixed items
   come back with the packed ones, carrying `fixed_item_pos` (since `d982595c`), which `is_fixed` reads.
 
-## MARK: The child solve (`_core/solve.py`, `_core/worker.py`)
+## MARK: The child solve (`wrapper/`)
 
 - The parent writes `instance.json` and `parameters.json` (every field not None; enums by member name,
   `reduction_parameters` as a dict, an infinite time limit left out) and runs `python -I worker.py`.
@@ -94,6 +97,18 @@ default. They were generated from the bindings; after a pin move, regenerate or 
   `first_solution_timeout` with none, `time_limit + 30` s as a hard deadline; each kills the child and
   returns the last solution read. `cancel.is_set()` kills it and raises `OptimizeCancelled`; a non-zero
   exit raises RuntimeError with the child's output; any exception or Ctrl+C kills the child.
+- **Pause** (`pause.py`): `pause.is_set()` freezes the child, `SIGSTOP` / `SIGCONT`, on Windows `NtSuspendProcess` /
+  `NtResumeProcess` (as psutil does). The pid is the one the worker leaves as `<pid>.pid`: a Windows venv's
+  `python` is a launcher, so `Popen.pid` is not the solver (killing the launcher does end it, frozen or not:
+  checked by `test_pause`). Upstream's timer is wall clock and runs on while frozen, so with `pause` given the
+  child gets `time_limit` + 24 h (all its pauses together) and the parent keeps the time, pauses left out, from
+  that file, written right before `optimize`, where upstream resets its timer. It then kills the
+  child, so the final write (settled bounds, `IsProvenOptimal`) is lost unless the solve ended by itself, and
+  `output.time` includes the pauses. A caller killed outright during a pause leaves the child suspended; one
+  killed while it runs leaves it until that limit. Measured: `users/2026-11-15`, local search, 8 s of search, 7
+  reps: the x_max with 1 or 3 pauses is within 1.8% of the same rep without (0.1% on 5 reps; without any pause
+  the machine's own speed moves it from 619.5 to 645.1). With `pause` given and never set, Knapsack,
+  BinPacking, BinPackingWithLeftovers and VariableSizedBinPacking at 2 and 5 s give the same solutions as without.
 - `is_proven_optimal()` is upstream's own verdict. Nothing found: a solution with 0 bins.
 - Irregular defaults kept from the CLI days, as parameter values: `reduction_parameters.reduce=False` when
   a bin type has fixed items (upstream's reduction drops the type mapping fixed items need, and the build
@@ -132,9 +147,9 @@ default. They were generated from the bindings; after a pin move, regenerate or 
   and item type, top-level `objective`, `leftover_mode`, `static_stability`, goals) and `optimize()` runs
   the same child solve.
 - Their certificates are CSV (`TYPE,ID,COPIES,BIN,...`, a `BIN` row then its `ITEM` rows), parsed by
-  `_core.solve.CsvSolution`.
+  `wrapper.csv_solution.CsvSolution`.
 - Lengths are integers (`Length` is int64 in both): upstream's JSON reader would cut `5.5` to `5`
-  silently, so `_core.instance.lengths` refuses a fractional one and positions come back as `int`.
+  silently, so `wrapper.instance.lengths` refuses a fractional one and positions come back as `int`.
 - A bin type has one copy unless told otherwise: a bin packing with too few copies returns empty.
 - Builder methods upstream binds but the instance JSON cannot carry, listed in the test (`no_json`):
   the CSV `read_bin_types` / `read_item_types` / `read_parameters`, `set_weight_tolerance` (no key;
@@ -147,10 +162,10 @@ default. They were generated from the bindings; after a pin move, regenerate or 
 cd test && uv run python test_pyckingsolver.py
 ```
 
-About 30 s: the instance JSON (rings, bin holes as defects, sweeps, read/write); every parameter as
+About a minute: the instance JSON (rings, bin holes as defects, sweeps, read/write); every parameter as
 upstream binds it (64 irregular, 36 box, 31 onedimensional, plus the reduction switches), a misspelt one
 raising, and `periodic_packing_copies_threshold` visibly moving a run; holes plus spacing plus pose
 against the certificate, `copies_min`, resources, pins with reduction off, infeasibility,
-`new_solution_callback` with an early stop, cancel; box and onedimensional bin packings checked for
+`new_solution_callback` with an early stop, cancel, pause; box and onedimensional bin packings checked for
 bounds and overlaps, a box that fits only turned, box `copies_min`, the fractional-length refusal; the
 watchdog on stand-in child processes.

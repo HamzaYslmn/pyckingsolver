@@ -5,10 +5,11 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
 
-from pyckingsolver._core.instance import Instance, LinearProgrammingSolver, OptimizationMode
-from pyckingsolver._core.solve import CsvSolution, Output, solve
+from pyckingsolver.wrapper.child import ChildParameters
+from pyckingsolver.wrapper.csv_solution import CsvSolution
+from pyckingsolver.wrapper.instance import Instance, LinearProgrammingSolver, OptimizationMode
+from pyckingsolver.wrapper.solve import Output, solve
 from pyckingsolver.box.instance import Rotation
 
 
@@ -68,7 +69,7 @@ class ReductionParameters:
 
 
 @dataclass
-class OptimizeParameters:
+class OptimizeParameters(ChildParameters):
     """Upstream's `packingsolver.box.OptimizeParameters`, every field: None keeps upstream's default."""
     time_limit: float = math.inf
     verbosity_level: int = 0
@@ -107,10 +108,6 @@ class OptimizeParameters:
     use_sequential_value_correction: bool | None = None
     use_tree_search: bool | None = None
     use_tree_search_maximal_spaces: bool | None = None
-    # pyckingsolver: the child-process solve
-    stall_timeout: float | None = None  # stop once no new solution came for this long
-    first_solution_timeout: float | None = None  # stop if no solution came at all by then
-    cancel: Any = None  # anything with .is_set(); once set the child is killed and OptimizeCancelled raised
 
 
 def optimize(instance: Instance, parameters: OptimizeParameters | None = None, **overrides) -> Output:

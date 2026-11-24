@@ -48,6 +48,9 @@ def main(problem: str, instance_path: str, parameters_path: str, out: str) -> No
         os.rename(base + ".json.tmp", base + ".json")  # last: the solution is whole once this exists
 
     parameters.new_solution_callback = write
+    # For a pause, written here because `optimize` starts upstream's clock. A Windows venv's python is a launcher:
+    # the parent knows another pid.
+    open(os.path.join(out, f"{os.getpid()}.pid"), "w").close()
     write(module.optimize(instance, parameters))  # the final output: bounds and optimality settled
 
 

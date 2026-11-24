@@ -9,8 +9,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from pyckingsolver._core.instance import Instance, LinearProgrammingSolver, Objective, OptimizationMode
-from pyckingsolver._core.solve import Output, solve
+from pyckingsolver.wrapper.child import ChildParameters
+from pyckingsolver.wrapper.instance import Instance, LinearProgrammingSolver, Objective, OptimizationMode
+from pyckingsolver.wrapper.solve import Output, solve
 from pyckingsolver.irregular.instance import LocalSearchWeightingScheme
 from pyckingsolver.irregular.shape import Point, Shape, ShapeWithHoles, _element
 
@@ -110,7 +111,7 @@ class ReductionParameters:
 
 
 @dataclass
-class OptimizeParameters:
+class OptimizeParameters(ChildParameters):
     """Upstream's `packingsolver.irregular.OptimizeParameters`, every field: None keeps upstream's default."""
     time_limit: float = math.inf
     verbosity_level: int = 0
@@ -177,10 +178,6 @@ class OptimizeParameters:
     use_tree_search_maximal_spaces: bool | None = None
     use_tree_search_periodic_packing: bool | None = None
     use_tree_search_relative_positions: bool | None = None
-    # pyckingsolver: the child-process solve
-    stall_timeout: float | None = None  # stop once no new solution came for this long
-    first_solution_timeout: float | None = None  # stop if no solution came at all by then
-    cancel: Any = None  # anything with .is_set(); once set the child is killed and OptimizeCancelled raised
 
 
 def optimize(instance: Instance, parameters: OptimizeParameters | None = None, **overrides) -> Output:

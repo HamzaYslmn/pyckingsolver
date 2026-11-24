@@ -4,19 +4,24 @@ Usage:  cd test && uv run python test_pyckingsolver.py
 """
 
 import json
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 from itertools import combinations
 from pathlib import Path
+from unittest import mock
 
 from shapely.affinity import rotate, scale, translate
 from shapely.geometry import Point, Polygon, box
 
 import pyckingsolver as ps
-import pyckingsolver._core.solve as core
+from pyckingsolver.wrapper import child
+from pyckingsolver.wrapper import pause as pausing
+from pyckingsolver.wrapper.solve import _NOT_SENT
 
 PLATE = Polygon(box(0, 0, 150, 100).exterior,
                 [Point(x, y).buffer(12, 16).exterior for x in (25, 125) for y in (25, 75)])
@@ -75,13 +80,12 @@ def test_every_parameter_is_exposed():
     parameter the old command line never reached changes the run."""
     import dataclasses
     import importlib
-    ours = {"new_solution_callback", "stall_timeout", "first_solution_timeout", "cancel"}
     counts = []
     for name in ("irregular", "box", "onedimensional"):
         up = importlib.import_module(f"packingsolver.{name}").OptimizeParameters()
         mine = getattr(ps, name)
         bound = {k for k in dir(up) if not k.startswith("_")} - {"new_solution_callback"}
-        fields = {f.name for f in dataclasses.fields(mine.OptimizeParameters)} - ours
+        fields = {f.name for f in dataclasses.fields(mine.OptimizeParameters)} - _NOT_SENT
         assert fields == bound, f"{name} parameter drift: {sorted(fields ^ bound)}"
         r_bound = {k for k in dir(up.reduction_parameters) if not k.startswith("_")}
         r_fields = {f.name for f in dataclasses.fields(mine.ReductionParameters)}
@@ -215,6 +219,57 @@ def test_new_solution_callback_and_cancel():
     print(f"   new_solution_callback: {len(outputs)} outputs, stopped at {elapsed:.1f} of 20 s; cancel raises")
 
 
+def test_pause():
+    """A paused child stands still, the pause counts in no limit, and once resumed it goes on where it stopped."""
+    pause, cancel = threading.Event(), threading.Event()
+    certs = [f"layout {i}" for i in range(40)]
+    threading.Timer(1, pause.set).start()
+    threading.Timer(2.5, pause.clear).start()
+    code, text, t, seen = _watch(lambda o: _writer(o, certs, 0.1), stall_timeout=1, time_limit=2, pause=pause)
+    assert code == 0 and 3.2 < t < 7, f"2 s of work plus a 1.5 s pause took {t:.1f} s (stall_timeout 1 s meanwhile)"
+    assert seen == certs[:len(seen)] and text == seen[-1], "no layout lost or repeated over the pause"
+
+    ib = ps.InstanceBuilder()
+    ib.set_objective(ps.Objective.OpenDimensionX)
+    ib.add_bin_type(ps.build_rectangle(3000, 300))
+    for k in range(40):  # all different, so the local search keeps improving for many seconds
+        ib.add_item_type(ps.build_shape([(0, 0), (60 + 7 * k, 0), (30 + 5 * k, 40 + 3 * k), (0, 25 + 2 * k)]),
+                         allowed_rotations=[(0, 360, False)])
+    layouts = []
+
+    def on_new(output):
+        layouts.append((time.monotonic(), output.solution.x_max()))
+        if len(layouts) == 1:  # pause, resume, then cancelled while frozen
+            for delay, act in ((1, pause.set), (3, pause.clear), (5, pause.set), (5.5, cancel.set)):
+                threading.Timer(delay, act).start()
+
+    with mock.patch.object(pausing, "_set_frozen", wraps=pausing._set_frozen) as freeze:
+        try:
+            ps.optimize(ib.build(), time_limit=60, pause=pause, cancel=cancel, new_solution_callback=on_new,
+                        use_local_search_direct_trigonometry=True)
+            raise AssertionError("cancel ignored while paused")
+        except ps.OptimizeCancelled:
+            pass
+    paused, resumed = layouts[0][0] + 1.5, layouts[0][0] + 3  # 0.5 s for the freeze to land
+    assert not any(paused < t < resumed for t, _ in layouts), "a layout came while it was paused"
+    before = [x for t, x in layouts if t <= paused]
+    after = [x for t, x in layouts if t >= resumed]
+    assert after and max(after) < before[-1], "resumed, it goes on from the layout it had"
+    time.sleep(0.1)  # Windows ends the launcher's child a moment later
+    assert not _alive(freeze.call_args.args[0]), "the frozen solver outlived the cancel"
+    print(f"   pause: frozen, resumed ({len(before)} layouts before, {len(after)} after), killed while frozen")
+
+
+def _alive(pid):
+    if sys.platform == "win32":
+        return str(pid) in subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 # MARK: box and onedimensional
 
 
@@ -283,33 +338,34 @@ def _writer(out, certs, gap, items=None):
     hanging: a stalling solve. `items[n]` is the n-th solution's item count (default n + 1)."""
     items = items or list(range(1, len(certs) + 1))
     return [sys.executable, "-c", f"import json,os,time\nout=r'{out}'\n"
+            f"open(os.path.join(out,f'{{os.getpid()}}.pid'),'w').close()\n"
             f"for n,(c,k) in enumerate(zip({certs!r},{items!r}),1):\n"
             f"    open(os.path.join(out,f'{{n}}.cert'),'w').write(c)\n"
             f"    open(os.path.join(out,f'{{n}}.json'),'w').write(json.dumps({{'Solution':{{'NumberOfItems':k}}}}))\n"
             f"    time.sleep({gap})\ntime.sleep(30)"]
 
 
-def _watch(cmd_for, stall=None, first=None):
+def _watch(cmd_for, **p):
     seen = []
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         t0 = time.monotonic()
-        code, _, found = core._run(cmd_for(out), core._Latest(out), 60, stall, first, None, seen.append)
+        code, _, found = child.run(cmd_for(out), out, ps.OptimizeParameters(**p), seen.append)
         return code, found and found[0], time.monotonic() - t0, [f[0] for f in seen]
 
 
 def test_watchdog():
-    code, text, t, _ = _watch(lambda o: _SLEEP, first=1.0)
+    code, text, t, _ = _watch(lambda o: _SLEEP, first_solution_timeout=1.0)
     assert code == 0 and text is None and t < 5, "a wedged solve stops at first_solution_timeout"
 
     certs = [f"layout {i}" for i in range(3)]
-    code, text, t, seen = _watch(lambda o: _writer(o, certs, 0.3), stall=1.5)
+    code, text, t, seen = _watch(lambda o: _writer(o, certs, 0.3), stall_timeout=1.5)
     assert code == 0 and text == certs[-1] and 1.5 <= t < 6 and seen == certs, "each new layout, last one kept"
 
-    _, _, t, seen = _watch(lambda o: _writer(o, ["same"] * 8, 0.3), stall=1.0)
+    _, _, t, seen = _watch(lambda o: _writer(o, ["same"] * 8, 0.3), stall_timeout=1.0)
     assert t < 2.5 and len(seen) == 1, "rewrites of one layout (bound updates) are not progress"
 
-    _, text, _, seen = _watch(lambda o: _writer(o, ["empty", "layout"], 1.6, items=[0, 5]), stall=1.0)
+    _, text, _, seen = _watch(lambda o: _writer(o, ["empty", "layout"], 1.6, items=[0, 5]), stall_timeout=1.0)
     assert text == "layout" and seen == ["layout"], "the empty starting solution started the stall clock"
     print("   watchdog: first/stall stops, each new layout once, bound rewrites and the empty start ignored")
 

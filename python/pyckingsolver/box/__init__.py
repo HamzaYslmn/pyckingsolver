@@ -9,8 +9,9 @@
     output = psb.optimize(ib.build(), time_limit=30)
 """
 
-from pyckingsolver._core.instance import Instance, LinearProgrammingSolver, Objective, OptimizationMode
-from pyckingsolver._core.solve import OptimizeCancelled, Output
+from pyckingsolver.wrapper.instance import Instance, LinearProgrammingSolver, Objective, OptimizationMode
+from pyckingsolver.wrapper.child import OptimizeCancelled
+from pyckingsolver.wrapper.solve import Output
 from pyckingsolver.box.instance import InstanceBuilder, LeftoverMode, Rotation
 from pyckingsolver.box.solve import (
     OptimizeParameters, Point, ReductionParameters, Solution, SolutionBin, SolutionItem, optimize,

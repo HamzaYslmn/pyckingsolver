@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `OptimizeParameters.pause` (irregular, box, onedimensional): anything with `.is_set()`; while set the solve
+  is frozen, and once cleared it goes on exactly where it stopped. A pause counts in no limit.
+
 ## 0.12.0 (breaking)
 
 - **Every upstream parameter.** The solve now runs upstream's own Python module (`packingsolver` from

@@ -5,7 +5,7 @@ from __future__ import annotations
 import enum
 import math
 
-from pyckingsolver._core.instance import Builder, lengths
+from pyckingsolver.wrapper.instance import Builder, lengths
 
 
 class Rotation(str, enum.Enum):

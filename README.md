@@ -100,6 +100,11 @@ its switches, ...); `None` keeps upstream's default. Plus:
 - `stall_timeout`: stop once no new solution came for this many seconds.
 - `first_solution_timeout`: stop if no solution came at all by then.
 - `cancel`: anything with `.is_set()`; once set the solve is killed and `OptimizeCancelled` raised.
+- `pause`: anything with `.is_set()`; while set the solve is frozen, using no CPU, and once cleared it goes
+  on exactly where it stopped, as often as you like. A pause counts in no limit (`time_limit`,
+  `stall_timeout`, `first_solution_timeout`). A solve can be paused for up to a day in all, and lives only as
+  long as your process: it is not saved to disk. A `threading.Event` does it, set and cleared from another
+  thread: `optimize()` blocks.
 
 **`optimize(instance, parameters=None, **overrides) -> Output`**: `output.solution`, `output.time`, the
 bounds (`knapsack_bound`, `bin_packing_bound`, ...), `is_proven_infeasible`, `is_proven_optimal()`. A
@@ -115,7 +120,7 @@ solve that found nothing returns an empty solution; a rejected instance or a cra
 `pyckingsolver.box` and `pyckingsolver.onedimensional` mirror upstream's `packingsolver.box` and
 `packingsolver.onedimensional`, with the same `InstanceBuilder` / `OptimizeParameters` / `optimize`
 shape, every upstream parameter, the same child-process solve and the same `stall_timeout`,
-`first_solution_timeout`, `cancel` and `new_solution_callback`:
+`first_solution_timeout`, `cancel`, `pause` and `new_solution_callback`:
 
 ```python
 import pyckingsolver.box as psb
@@ -147,8 +152,8 @@ reachable (no instance JSON key, or a default resolved inside upstream): `set_we
 ## Differences from packingsolver's own module
 
 - Each solve runs upstream's module in a child process: a solver crash cannot take your process down,
-  and `stall_timeout`, `first_solution_timeout` and `cancel` are hard kills. Starting the child costs
-  about 120 ms per solve (Python plus the module import).
+  and `stall_timeout`, `first_solution_timeout` and `cancel` are hard kills. Starting
+  the child costs about 120 ms per solve (Python plus the module import).
 - The builders write upstream's instance JSON, which the child reads with upstream's own reader.
 - Shapes are pure Python; a Shapely polygon goes wherever a shape does. `build_circle` takes an
   optional centre. A bin's holes are sent as defects (upstream reads a bin without holes).

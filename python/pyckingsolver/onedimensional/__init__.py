@@ -10,8 +10,9 @@
     output = ps1.optimize(ib.build(), time_limit=30)
 """
 
-from pyckingsolver._core.instance import Instance, LinearProgrammingSolver, Objective, OptimizationMode
-from pyckingsolver._core.solve import OptimizeCancelled, Output
+from pyckingsolver.wrapper.instance import Instance, LinearProgrammingSolver, Objective, OptimizationMode
+from pyckingsolver.wrapper.child import OptimizeCancelled
+from pyckingsolver.wrapper.solve import Output
 from pyckingsolver.onedimensional.instance import InstanceBuilder
 from pyckingsolver.onedimensional.solve import (
     OptimizeParameters, ReductionParameters, Solution, SolutionBin, SolutionItem, optimize,
