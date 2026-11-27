@@ -9,7 +9,7 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 # pyckingsolver is pure Python: the solver is upstream's own `packingsolver` wheel (one release per master
-# commit, pinned in python/pyproject.toml). So CI only runs the checks on each OS and supported Python, then
+# commit, pinned in pyproject.toml). So CI only runs the checks on each OS and supported Python, then
 # builds one universal wheel and publishes it on a tag.
 jobs:
   test:
@@ -26,10 +26,7 @@ jobs:
     - uses: astral-sh/setup-uv@v10.3.0
 
     - name: Run the checks
-      working-directory: test
-      run: |
-        cp ../README.md ../python/README.md && cp ../LICENSE ../python/LICENSE  # the editable build needs both
-        uv run --python ${{ matrix.python }} python test_pyckingsolver.py
+      run: uv run --python ${{ matrix.python }} python test/test_pyckingsolver.py
 
   build:
     needs: test
@@ -40,11 +37,7 @@ jobs:
     - uses: astral-sh/setup-uv@v10.3.0
 
     - name: Build wheel and sdist
-      working-directory: python
-      run: |
-        cp ../README.md README.md
-        cp ../LICENSE LICENSE
-        uv build -o ../dist
+      run: uv build -o dist
 
     - uses: actions/upload-artifact@v7
       with:

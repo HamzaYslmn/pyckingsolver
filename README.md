@@ -1,6 +1,6 @@
 # pyckingsolver
 
-**[PackingSolver](https://github.com/fontanf/packingsolver) from Python: irregular 2D nesting (Shapely polygons welcome), 3D box packing and 1D cutting, used like upstream's own modules, every parameter included, each solve in a crash-proof child process.**
+**Packing and cutting from Python, solved by [PackingSolver](https://github.com/fontanf/packingsolver): nest any shapes on sheets (Shapely polygons welcome), pack rectangles, cut plates with guillotine cuts, cut bars, pack boxes and load trucks. Describe the job, `solve()` it, read back where each of your things went. Each solve runs in a crash-proof child process.**
 
 [![PyPI version](https://img.shields.io/pypi/v/pyckingsolver.svg)](https://pypi.org/project/pyckingsolver/)
 [![Python 3.13+](https://img.shields.io/pypi/pyversions/pyckingsolver.svg)](https://pypi.org/project/pyckingsolver/)
@@ -23,169 +23,198 @@ aarch64 with glibc 2.28 or newer, macOS arm64 and x86_64), pinned to one upstrea
 ## Quick start
 
 ```python
-import pyckingsolver as ps
+import pyckingsolver as pk
 from shapely.geometry import Point, box
 
-plate = box(0, 0, 150, 100).difference(Point(75, 50).buffer(30))  # Shapely: a plate with a hole
-ib = ps.InstanceBuilder()
-ib.set_objective(ps.Objective.Knapsack)
-ib.set_item_item_minimum_spacing(2)
-ib.add_bin_type(ps.build_rectangle(500, 300))
-ib.add_item_type(plate, copies=6, allowed_rotations=[(0, 0, False), (90, 90, False)])
-ib.add_item_type(ps.build_circle(12, ps.Point(12, 12)), copies=40)  # native: one exact arc
+plate = box(0, 0, 150, 100).difference(Point(75, 50).buffer(30))   # any Shapely polygon, holes kept
 
-output = ps.optimize(ib.build(), time_limit=10,
-                     stall_timeout=2,  # stop 2 s after the last improvement
-                     new_solution_callback=lambda o: print("profit", o.solution.profit()))
+job = pk.Nesting(pk.Objective.BinPacking, spacing=2)
+job.add_sheet(500, 300, count=None)                                 # as many sheets as needed
+job.add_part(plate, count=6, key="plate", rotations=[0, 90])
+job.add_part(pk.shapes.circle(12), count=40, key="disc")            # an exact circle
 
-s = output.solution
-for k, item in enumerate(s.bin(0).items):
-    placed = ps.to_shapely(s.shape_scaled(0, k))  # the item as placed
-    print(item.item_type_id, item.bl_corner.x, item.bl_corner.y, item.angle, item.mirror)
+result = job.solve(time_limit=10, idle_limit=2)                     # stop 2 s after the last improvement
+for sheet in result.sheets:
+    for part in sheet.parts:
+        print(part.key, part.x, part.y, part.angle, part.polygon)   # the polygon as it lies on the sheet
 ```
 
-Any upstream parameter goes the same way, `ps.optimize(instance, many_items_in_section_threshold=8,
-optimization_mode=ps.OptimizationMode.Anytime)`, or on an `ps.OptimizeParameters()` you keep and pass.
+`key` is anything you like (a name, a database row, an object); it comes back on every placement. Give
+`keys=[...]` instead to tell the copies apart. A part that did not fit is in `result.unplaced`.
 
-A placed item is its shape mirrored about the y axis (when `mirror`), turned `angle` degrees about
-the origin, then moved by `bl_corner`; `shape_scaled` returns exactly that.
+## The six jobs
 
-## Examples
+One vocabulary everywhere. 2D sizes are `width` (along x) and `height` (along y); 3D sizes are `length`
+(x), `width` (y) and `height` (z); positions are `x`, `y`, `z`. Stock and the things placed take `count`
+(`None`: unlimited stock), `min_count`, `cost` / `value` and `key`; every `add_*` returns an index. Every
+choice is an enum member named as upstream names it (`pk.Objective.Knapsack`,
+`pk.Nesting.LeftoverMode.BottomLeft`, `pk.GuillotineCutting.CutType.Exact`): no strings to misspell.
 
-[`examples/example.py`](examples/example.py) runs every scenario below in about 35 s and writes
-these images: `cd test && uv run python ../examples/example.py [scenario ...]`.
+| Job | Stock | Placed | Result |
+|---|---|---|---|
+| `pk.Nesting` | `add_sheet(width, height)` or `add_sheet(polygon)` | `add_part(polygon)` | `result.sheets[i].parts`: `key, x, y, angle, mirrored, pinned, polygon` |
+| `pk.RectanglePacking` | `add_sheet(width, height)` | `add_part(width, height)` | `result.sheets[i].parts`: `key, x, y, width, height, rotated` |
+| `pk.GuillotineCutting` | `add_plate(width, height, left_trim=...)` | `add_part(width, height)` | `result.plates[i].parts`, and `.cuts`: the cut tree |
+| `pk.BarCutting` | `add_bar(length)` | `add_piece(length)` | `result.bars[i].pieces`: `key, x, length` |
+| `pk.BoxPacking` | `add_container(length, width, height)` | `add_box(length, width, height)` | `result.containers[i].boxes`: `key, x, y, z, length, width, height, rotation` |
+| `pk.BoxStacking` | `add_truck(length, width, height, axles=...)` | `add_box(...)` | `result.trucks[i].stacks[j].boxes`, or `.boxes` |
+
+Each entry of `result.sheets` (or `plates`, `bars`, ...) is one physical piece of stock, with `.stock`
+holding its key.
+
+```python
+# Pieces from bars
+job = pk.BarCutting()
+job.add_bar(6000, count=None, key="6 m")
+job.add_piece(1500, count=7, key="post")
+job.add_piece(2900, count=2, key="rail")
+for bar in job.solve(time_limit=10).bars:
+    print(bar.stock, [(p.key, p.x, p.length) for p in bar.pieces])
+
+# Guillotine cuts: 3 stages, a 4 mm kerf, a hard 10 mm trim on the left
+job = pk.GuillotineCutting(stages=3, kerf=4)
+job.add_plate(6000, 3210, count=10, left_trim=10, left_trim_type=pk.GuillotineCutting.TrimType.Hard)
+job.add_part(1200, 800, count=20, key="shelf")
+plate = job.solve(time_limit=10).plates[0]
+print([(p.key, p.x, p.y, p.rotated) for p in plate.parts])
+print([(c.kind, c.depth, c.x, c.y, c.width, c.height) for c in plate.cuts])   # plate, intermediate, part, waste
+
+# Boxes in containers, turned about the vertical when it helps
+job = pk.BoxPacking()
+job.add_container(1200, 800, 1000, count=None)
+job.add_box(400, 300, 250, count=20, key="carton", rotations=pk.BoxPacking.UPRIGHT)  # list(pk.BoxPacking.Rotation): any way
+for c in job.solve(time_limit=30).containers:
+    print([(b.key, b.x, b.y, b.z, b.rotation) for b in c.boxes])
+
+# A truck in stacks
+job = pk.BoxStacking()
+job.add_truck(13600, 2450, 2700, count=3)
+job.add_box(1200, 800, 1000, count=30, key="pallet", stack_group=0, max_stack=2)
+for truck in job.solve(time_limit=30).trucks:
+    print([(s.x, s.y, [b.key for b in s.boxes]) for s in truck.stacks])
+```
+
+## Objectives
+
+A job's first argument is a `pk.Objective` member, upstream's names (`job.objectives` lists the ones it solves):
+
+| `pk.Objective.` | |
+|---|---|
+| `BinPacking` (the default) | place everything on the fewest sheets, plates, bars, containers or trucks |
+| `BinPackingWithLeftovers` | the same, the last one's leftover kept in one piece (`leftover=Job.LeftoverMode.BottomLeft`, ...) |
+| `VariableSizedBinPacking` | place everything on the cheapest mix of stock sizes (`cost` defaults to the size) |
+| `VariableSizedBinPackingWithLeftovers` | the same, less a refund for each leftover |
+| `Knapsack` | fill the stock you have with the most `value` (defaults to the size); some parts may stay out |
+| `OpenDimensionX`, `OpenDimensionY` | one side of the stock is open: use as little of it as possible (`OpenDimensionZ` for `BoxPacking`) |
+| `OpenDimensionXY` | `Nesting`: both sides open, the smallest rectangle |
+| `Feasibility` | only answer: does everything fit? |
+| `BinPackingCuttingCost` | `GuillotineCutting`: the fewest plates, then the cheapest cuts (`cut_cost(stage, fixed=, per_length=)`) |
+
+## Solving
+
+```python
+result = job.solve(
+    time_limit=60,            # seconds
+    idle_limit=5,             # stop 5 s after the last improvement
+    first_solution_limit=10,  # give up if nothing is found by then
+    on_progress=show,         # called with each better Result
+    cancel=stop_event,        # anything with .is_set(): raises pk.Cancelled
+    pause=pause_event,        # while set the solve is frozen, then goes on where it stopped
+    use_tree_search=True,     # any upstream tuning option, by its upstream name: see Job.Options
+)
+```
+
+`result` is false when nothing was found. It carries `cost`, `value`, `waste_percentage`, `unplaced`,
+`proven_optimal`, `time`, `metrics` (every upstream number: the bounds, and under `"Solution"` the
+waste, leftover values, ...), and `save(path)` writes upstream's certificate. An instance upstream
+rejects, or a solver crash, raises `RuntimeError` with upstream's message.
+
+A pause counts in no limit and can last up to a day in all; a `threading.Event`, set and cleared from
+another thread, does it (`solve()` blocks). Upstream's tuning options are listed on each job's
+`Options` (`pk.Nesting.Options`, ...); you rarely need them.
+
+## More of each job
 
 | | |
 |---|---|
-| ![](img/laser_sheet.webp) **laser_sheet**: discs nest in the plates' holes; `new_solution_callback` counts improvements | ![](img/bin_packing.webp) **bin_packing**: arc parts from `build_shape` on as few sheets as possible |
-| ![](img/knapsack.webp) **knapsack**: the sheet is too small, profit decides | ![](img/resource.webp) **resource**: a bin resource caps the sheet at 20 parts |
-| ![](img/strip.webp) **strip**: `OpenDimensionX`, the used length minimised | ![](img/variable_sized.webp) **variable_sized**: three sheet sizes, the cheapest mix |
-| ![](img/leftovers.webp) **leftovers**: `BinPackingWithLeftovers`, `LeftoverMode.BottomLeft` | ![](img/defects.webp) **defects**: two defects kept 10 mm clear |
-| ![](img/polygon_bin.webp) **polygon_bin**: an offcut bin whose hole becomes a defect | ![](img/rotations.webp) **rotations**: mirrored copies and a continuous 0 to 90 degree range |
-| ![](img/fixed_item.webp) **fixed_item**: a frame fixed before the search, parts around and inside it | |
+| Defects | `Nesting.add_defect(sheet, polygon, gap=10)`; `add_defect(stock, x, y, width, height)` on rectangles, plates and truck floors. A hole in a `Nesting` sheet polygon becomes a defect. |
+| Pins | `Nesting.pin(sheet, polygon, at=(x, y), angle=0)`: fixed before the search, back with `pinned=True` (upstream takes pins only with `Knapsack` on a sheet of `count=1`) |
+| Edge gap | `Nesting.add_sheet(..., edge_gap=5)` |
+| Rotations | `Nesting`: `rotations=[0, 90]`, `[(0, 360)]` for any angle, `mirror=True`; rectangles: `rotate=False`; `BoxPacking`: `rotations=[BoxPacking.Rotation.XYZ, ...]`; `BoxStacking`: `rotate=True` |
+| Leftovers | `leftover=Job.LeftoverMode.X` (each job has its own), `leftover_value=pk.LeftoverValueType.Depth`, `leftover_on_every_<stock>=True` |
+| Limits | `job.add_limit(stock, capacity, use={part_index: amount})`: e.g. machine minutes per sheet |
+| Stop early | `stop_at_value=`, `give_up_below_value=` (`Knapsack`); `BarCutting(stop_at_bins=, stop_at_cost=)` |
+| Kinds | `add_part(..., kind=1)` with `add_sheet(..., accepts=[1, 2])` (rectangles, bars) |
+| Order | `BarCutting.use_up_first(first, then)` (solved by upstream's MILP); guillotine `stack=`; `unloading=Job.UnloadingConstraint.IncreasingX` with `group=` |
+| Weights | `weight=`, `max_weight=`, `max_weight_above=`, `weight_tolerance=`, `check_weight(group)`; `BoxPacking(stable=True)` |
+| Stacks | `BoxStacking.add_box(stack_group=, max_stack=, nesting_height=)`, `add_truck(axles={...})` |
+| Guillotine | `GuillotineCutting(roadef2018=, preset="3NHO", stages= (`math.inf`: no limit), cut_type=CutType.X, first_cut=CutOrientation.X, kerf=, min_waste=, *_distance_*_cuts=, max_number_*_cuts=)`, `crop_plate` |
+| Files | `Job.load(path)`: upstream's instance JSON; `load_csv(items=, bins=, parameters=)` (all but `Nesting`; `defects=` too on rectangles, plates and trucks) |
 
-## API
+Box and bar sizes are integers (upstream's type): scale to a finer unit. `Nesting` takes any float.
 
-One layout for the three problems: `ps.irregular`, `ps.box` and `ps.onedimensional` each have
-`InstanceBuilder`, `OptimizeParameters`, `optimize`, `Output` and `Solution`, named as upstream's
-`packingsolver.irregular`, `.box` and `.onedimensional` ([bindings](extern/packingsolver/python/src)).
-`import pyckingsolver as ps` puts the irregular names at the top level.
+## Examples
 
-**Shapes** (irregular). `Point`, `ShapeElement`, `Shape`, `ShapeWithHoles`, `build_line_segment`,
-`build_circular_arc`, `build_shape(points)` (`(x, y)` vertices, `(x, y, 1)` / `(x, y, -1)` the centre of
-an anticlockwise / clockwise arc to the next vertex), `build_path`, `build_triangle`, `build_rectangle`,
-`build_square`, `build_circle`. Every shape argument also takes a Shapely `Polygon` (holes included);
-`to_shapely` and `from_shapely` convert.
+[`examples/example.py`](examples/example.py) runs every `Nesting` scenario below and writes these images:
+`uv run python examples/example.py [scenario ...]`.
 
-**`InstanceBuilder`** (irregular): ids are the order of the `add_*` calls; `build()` returns an
-`Instance` and resets the builder.
-
-| Method | |
+| | |
 |---|---|
-| `set_objective(Objective.X)` | `BinPacking`, `BinPackingWithLeftovers`, `OpenDimensionX`, `OpenDimensionY`, `OpenDimensionXY`, `Knapsack`, `VariableSizedBinPacking`, `VariableSizedBinPackingWithLeftovers`, `Feasibility` |
-| `set_item_item_minimum_spacing`, `set_open_dimension_xy_aspect_ratio`, `set_leftover_mode`, `set_leftover_value_type`, `set_leftover_all_bins` | instance parameters |
-| `add_bin_type(shape, *, cost, item_bin_minimum_spacing, copies, copies_min)` | `cost` defaults to the area, `copies` to 1, -1 is infinite |
-| `add_defect(bin_type_id, type, shape)`, `set_item_defect_minimum_spacing(bin_type_id, defect_id, spacing)` | `type` -1 is untyped |
-| `add_bin_type_resource(bin_type_id, capacity, penalize, penalty)`, `add_resource_consumption(bin_type_id, resource_id, item_type_id, schedule)`, `set_bin_type_resource_tolerance` | per-copy consumption |
-| `add_item_type(shapes, *, allowed_rotations, profit, copies, copies_min)` | `allowed_rotations`: `(start, end, mirror)` ranges, default `[(0, 0, False)]`; `profit` defaults to the area |
-| `add_fixed_item(bin_type_id, item_type_id, (x, y), angle=0, mirror=False)` | a placement fixed in every bin of the type |
-| `set_bin_types_infinite_copies`, `set_bin_types_unweighted`, `set_item_types_unweighted`, `set_item_types_continuous_rotations`, `read(path)` | |
+| ![](img/laser_sheet.webp) **laser_sheet**: discs nest in the plates' bolt holes (`use_tree_search=True`) | ![](img/bin_packing.webp) **bin_packing**: arc parts with exact arcs on as few sheets as possible |
+| ![](img/knapsack.webp) **knapsack**: `Knapsack`, the sheet is too small, value decides | ![](img/strip.webp) **strip**: `OpenDimensionX`, the strip's used width minimised |
+| ![](img/variable_sized.webp) **variable_sized**: `VariableSizedBinPacking`, three sheet sizes, the cheapest mix | ![](img/leftovers.webp) **leftovers**: `BinPackingWithLeftovers`, `LeftoverMode.BottomLeft` |
+| ![](img/defects.webp) **defects**: two defects kept 10 mm clear | ![](img/polygon_bin.webp) **polygon_bin**: an offcut sheet whose hole becomes a defect |
+| ![](img/rotations.webp) **rotations**: mirrored copies and a continuous 0 to 90 degree range | ![](img/fixed_item.webp) **fixed_item**: a pinned frame, parts around and inside it |
 
-**`OptimizeParameters`**: every field of upstream's, by the same name (`time_limit`,
-`verbosity_level`, `optimization_mode`, the `use_*` algorithm switches, `many_items_in_bins_threshold`,
-`periodic_packing_copies_threshold`, `tree_search_guides`, the queue sizes, `reduction_parameters` and
-its switches, ...); `None` keeps upstream's default. Plus:
+## From 0.x to 1.0
 
-- `new_solution_callback(output)`: called with an `Output` on each new best solution.
-- `stall_timeout`: stop once no new solution came for this many seconds.
-- `first_solution_timeout`: stop if no solution came at all by then.
-- `cancel`: anything with `.is_set()`; once set the solve is killed and `OptimizeCancelled` raised.
-- `pause`: anything with `.is_set()`; while set the solve is frozen, using no CPU, and once cleared it goes
-  on exactly where it stopped, as often as you like. A pause counts in no limit (`time_limit`,
-  `stall_timeout`, `first_solution_timeout`). A solve can be paused for up to a day in all, and lives only as
-  long as your process: it is not saved to disk. A `threading.Event` does it, set and cleared from another
-  thread: `optimize()` blocks.
+1.0 replaces the upstream-style builders with the six jobs.
 
-**`optimize(instance, parameters=None, **overrides) -> Output`**: `output.solution`, `output.time`, the
-bounds (`knapsack_bound`, `bin_packing_bound`, ...), `is_proven_infeasible`, `is_proven_optimal()`. A
-solve that found nothing returns an empty solution; a rejected instance or a crash raises `RuntimeError`.
-
-**`Solution`**: `bins`, `bin(i)` (`bin_type_id`, `copies`, `items`), `number_of_bins()`,
-`number_of_items()`, `item_copies(t)`, `shape_scaled(bin_pos, item_pos)`, the metrics (`profit()`,
-`cost()`, `x_max()`, `full_waste_percentage()`, `leftover_value_orig()`, ...), `to_json()`,
-`write(path)`. **`SolutionItem`**: `item_type_id`, `bl_corner.x`/`.y`, `angle`, `mirror`, `is_fixed`.
-
-## Box (3D) and one-dimensional
-
-`pyckingsolver.box` and `pyckingsolver.onedimensional` mirror upstream's `packingsolver.box` and
-`packingsolver.onedimensional`, with the same `InstanceBuilder` / `OptimizeParameters` / `optimize`
-shape, every upstream parameter, the same child-process solve and the same `stall_timeout`,
-`first_solution_timeout`, `cancel`, `pause` and `new_solution_callback`:
-
-```python
-import pyckingsolver.box as psb
-
-ib = psb.InstanceBuilder()
-ib.set_objective(psb.Objective.BinPacking)
-ib.add_bin_type(10, 10, 10, copies=10)          # a bin type has one copy by default
-ib.add_item_type(5, 5, 5, copies=9)
-ib.add_item_type(10, 5, 2, copies=2, rotations=[psb.Rotation.XYZ, psb.Rotation.ZYX])
-for item in psb.optimize(ib.build(), time_limit=10).solution.bin(0).items:
-    print(item.item_type_id, item.bl_corner, item.rotation)
-
-import pyckingsolver.onedimensional as ps1
-
-ib = ps1.InstanceBuilder()
-ib.set_objective(ps1.Objective.BinPacking)
-ib.add_bin_type(6000, copies=10)          # 6 m bars
-ib.add_item_type(1500, copies=7)
-solution = ps1.optimize(ib.build(), time_limit=10).solution
-print(solution.number_of_bins(), [[i.start for i in b.items] for b in solution.bins])
-```
-
-A box item is `bl_corner.x/.y/.z` and a `Rotation` (which item axis lies along the bin's x, y, z); a
-one-dimensional item is its `start`. Lengths are integers there (upstream's type); scale to a finer
-unit, a fractional length raises `ValueError`. `to_csv()` / `write()` give upstream's CSV certificate. Not
-reachable (no instance JSON key, or a default resolved inside upstream): `set_weight_tolerance`, box
-`set_item_types_profits_auto`, one-dimensional precedences and fixed items, the CSV `read_*` methods.
-
-## Differences from packingsolver's own module
-
-- Each solve runs upstream's module in a child process: a solver crash cannot take your process down,
-  and `stall_timeout`, `first_solution_timeout` and `cancel` are hard kills. Starting
-  the child costs about 120 ms per solve (Python plus the module import).
-- The builders write upstream's instance JSON, which the child reads with upstream's own reader.
-- Shapes are pure Python; a Shapely polygon goes wherever a shape does. `build_circle` takes an
-  optional centre. A bin's holes are sent as defects (upstream reads a bin without holes).
-- `add_fixed_item` is upstream's C++ builder method; its JSON reader takes it, its bindings lack it.
-- `optimize(instance, **overrides)` sets parameters inline.
-- Defaults that differ: `verbosity_level` 0, and for irregular, reduction off when a bin has fixed
-  items (upstream's reduction then throws) and the plain tree search for a Knapsack with `copies_min`
-  (the maximal-spaces search ignores it).
+| 0.x | 1.0 |
+|---|---|
+| `ps.InstanceBuilder()` + `set_objective(ps.Objective.BinPacking)` | `pk.Nesting(pk.Objective.BinPacking)` |
+| `ps.LeftoverMode.BottomLeft`, `ps.box.Rotation.XYZ`, ... | `pk.Nesting.LeftoverMode.BottomLeft`, `pk.BoxPacking.Rotation.XYZ`, ... (each job carries its enums) |
+| `ps.box` / `ps.onedimensional` / `ps.rectangle` / `ps.rectangleguillotine` / `ps.boxstacks` | `pk.BoxPacking` / `pk.BarCutting` / `pk.RectanglePacking` / `pk.GuillotineCutting` / `pk.BoxStacking` |
+| `add_bin_type(shape, copies=-1)` | `add_sheet(shape, count=None)` (`add_plate`, `add_bar`, `add_container`, `add_truck`) |
+| `add_item_type(shape, copies=, profit=, allowed_rotations=[(0, 0, False)])` | `add_part(shape, count=, value=, rotations=[0], key=)` (`add_piece`, `add_box`) |
+| `set_item_item_minimum_spacing(s)` | `Nesting(spacing=s)` |
+| `add_defect` + `set_item_defect_minimum_spacing` | `add_defect(sheet, shape, gap=)` |
+| `add_fixed_item(bin, item_type, xy)` | `pin(sheet, shape, at=xy)` |
+| `add_bin_type_resource` + `add_resource_consumption` | `add_limit(stock, capacity, use=)` |
+| `set_knapsack_goal` / `set_knapsack_cutoff` | `stop_at_value=` / `give_up_below_value=` |
+| `ps.optimize(ib.build(), time_limit=, stall_timeout=, first_solution_timeout=, new_solution_callback=)` | `job.solve(time_limit=, idle_limit=, first_solution_limit=, on_progress=)` |
+| `output.solution.bin(i).items`, `item_type_id`, `bl_corner` | `result.sheets[i].parts`, `key`, `x` / `y` |
+| `solution.shape_scaled(b, i)` + `to_shapely` | `part.polygon` |
+| `number_of_different_bins() == 0` | `not result` |
+| `ps.OptimizeCancelled` | `pk.Cancelled` |
+| `ps.build_rectangle`, `build_circle`, `build_shape`, ... | `pk.shapes.rectangle`, `circle`, `polygon`, ... |
 
 ## Known solver limits
 
 Measured on the solver:
 
-- **A fixed item's holes can stay empty**: the shape simplification shrinks them below every
-  candidate item, and the first beam search then stops (details in [AGENTS.md](AGENTS.md)).
-- **A knapsack can settle on a wasteful arrangement**: tree search packs along a skyline, so a gap
+- **A pinned part's holes can stay empty**: the shape simplification shrinks them below every
+  candidate part, and the first beam search then stops (details in [AGENTS.md](AGENTS.md)).
+- **`Knapsack` can settle on a wasteful arrangement**: tree search packs along a skyline, so a gap
   closed by two later parts is never refilled.
-- **A resource on one item type leaves free space unused**: in the `knapsack` scenario, capping the
-  discs at 4 with a resource gives profit 48; `copies=4` instead gives 64. A resource every item type
-  consumes (the `resource` scenario) behaves.
-
-## What's new in 0.12.1
-
-`pause`: freeze a running solve and let it go on where it stopped. Solver at upstream `bf3a79c8`: the objective
-`VariableSizedBinPackingWithLeftovers`, `set_leftover_value_type`, new leftover shapes. History in
-[CHANGELOG.md](CHANGELOG.md).
+- **`BinPacking` does not tidy the last sheet**: every layout with the same number of sheets scores the
+  same, so the leftovers can end up spread over two sheets. `BinPackingWithLeftovers` fills the others
+  first and gathers the rest in one corner. More time does not change the count: 30 parts needing 1.76
+  sheets of area gave 3 sheets after 2 s and after 60 s alike.
+- **A limit on one part type leaves free space unused**: in the `knapsack` scenario, capping the discs
+  at 4 with `add_limit` gives value 48; `count=4` instead gives 64. A limit every part uses behaves.
+- **Holes inside parts**: the auto-selected search for `Knapsack` left every bolt hole of the
+  `laser_sheet` scenario empty; `use_tree_search=True` put 25 to 28 discs in them (two runs).
+- **Not reachable**: irregular quality rules (upstream has neither a Python binding nor a JSON key) and
+  one-dimensional fixed items (no upstream builder method). Upstream's automatic box profits are left
+  out: at the pinned commit they come out 0.
 
 ## Solver version
 
-The solver is the `packingsolver` pin in [`python/pyproject.toml`](python/pyproject.toml): upstream
+The solver is the `packingsolver` pin in [`pyproject.toml`](pyproject.toml): upstream
 publishes each master commit as `0.1.<commits on master>`. `extern/packingsolver` is upstream's checkout,
-for reading its sources. Checks: `cd test && uv run python test_pyckingsolver.py`.
+for reading its sources. Checks: `uv run python test/test_pyckingsolver.py`. History in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

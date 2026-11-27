@@ -1,21 +1,28 @@
-"""pyckingsolver: packingsolver's irregular (2D), box (3D) and onedimensional problems, used like upstream's own
-`packingsolver` modules, with Shapely polygons welcome::
+"""pyckingsolver: packing and cutting, solved by packingsolver. Describe a job, `solve()` it, read back where each of
+your things went::
 
-    import pyckingsolver as ps
+    import pyckingsolver as pk
 
-    ib = ps.InstanceBuilder()                       # irregular, the default problem
-    ib.set_objective(ps.Objective.Knapsack)
-    ib.add_bin_type(ps.build_rectangle(1000, 500))
-    ib.add_item_type(shapely_polygon, copies=5)
-    output = ps.optimize(ib.build(), time_limit=30)
+    job = pk.Nesting(pk.Objective.BinPacking, spacing=5)
+    job.add_sheet(3000, 1500, count=10)
+    job.add_part(bracket_polygon, count=12, key="BR-7", rotations=[0, 90, 180, 270])
+    result = job.solve(time_limit=30)
+    for sheet in result.sheets:
+        for p in sheet.parts:
+            print(p.key, p.x, p.y, p.angle, p.polygon)
 
-    ps.box.InstanceBuilder()                        # 3D boxes
-    ps.onedimensional.InstanceBuilder()             # lengths in bars
-
-Each module has the same five names: `InstanceBuilder`, `OptimizeParameters`, `optimize`, `Output`, `Solution`.
+The six jobs: `Nesting` (any shapes on sheets), `RectanglePacking`, `GuillotineCutting` (plates cut edge to edge),
+`BarCutting` (pieces from bars), `BoxPacking` (boxes in containers), `BoxStacking` (boxes in stacks, e.g. a truck).
 """
 
-from pyckingsolver import box, irregular, onedimensional
-from pyckingsolver.irregular import *  # noqa: F403  the irregular names at the top level
+from pyckingsolver import shapes
+from pyckingsolver._wrappers.child import Cancelled
+from pyckingsolver.bars import BarCutting
+from pyckingsolver.boxes import BoxPacking, BoxStacking
+from pyckingsolver.job import LeftoverValueType, Objective, Result
+from pyckingsolver.nesting import Nesting
+from pyckingsolver.rectangles import GuillotineCutting, RectanglePacking
 
-__version__ = "0.12.1"
+__all__ = ["BarCutting", "BoxPacking", "BoxStacking", "Cancelled", "GuillotineCutting", "LeftoverValueType",
+           "Nesting", "Objective", "RectanglePacking", "Result", "shapes"]
+__version__ = "1.0.0"

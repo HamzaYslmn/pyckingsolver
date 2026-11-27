@@ -1,16 +1,5 @@
-build/
-build-ci/
-build_noclp/
 .vscode
 .github/copilot-instructions.md
 __pycache__
-
-# Python package artifacts
-python/.venv/
-python/packingsolver/bin/
-python/pyckingsolver/_crashes/
-python/README.md
-python/LICENSE
-python/LICENSE.packingsolver
-test/_tmp_*
-bin/
+.venv/
+dist/

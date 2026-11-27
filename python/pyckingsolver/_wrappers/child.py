@@ -1,4 +1,4 @@
-"""The child process of a solve, watched: its solutions read as they come, its stops, its kill.
+"""The child process of a solve, watched: its solutions read as they come, its stops, its pauses, its kill.
 
 A child, not this process: a solver crash cannot take the caller down, and a stall or a cancel is a hard kill.
 """
@@ -6,28 +6,67 @@ A child, not this process: a solver crash cannot take the caller down, and a sta
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pyckingsolver.wrapper.pause import Pause
-
 _POLL = 0.05  # seconds: a kill lands at most this late
+LONGEST_PAUSE = 24 * 3600  # seconds in all, added to the child's own time limit: its clock runs on while it is frozen
 
 
-class OptimizeCancelled(RuntimeError):
-    """`OptimizeParameters.cancel` was set mid-solve: the child was killed."""
+class Cancelled(RuntimeError):
+    """`cancel` was set mid-solve: the child was killed."""
 
 
 @dataclass(kw_only=True)
 class ChildParameters:
-    """What every problem's `OptimizeParameters` adds to upstream's fields."""
+    """What every job's `Options` adds to upstream's fields."""
     stall_timeout: float | None = None  # stop once no new solution came for this long
     first_solution_timeout: float | None = None  # stop if no solution came at all by then
-    cancel: Any = None  # anything with .is_set(); once set the child is killed and OptimizeCancelled raised
+    cancel: Any = None  # anything with .is_set(); once set the child is killed and Cancelled raised
     pause: Any = None  # the same; while set the child is frozen, and once cleared it goes on where it stopped
+
+
+class Pause:
+    """Keeps the child frozen while `event` is set, and tells the time without its pauses."""
+
+    def __init__(self, event, out: Path):
+        self._event, self._out = event, out
+        self._frozen, self._idle, self._tick = False, 0.0, time.monotonic()
+
+    def pid(self) -> int | None:
+        """The solver's, once the child is about to call `optimize`."""
+        return next((int(f.stem) for f in self._out.glob("*.pid")), None)
+
+    def now(self) -> float:
+        """Freeze or thaw the child to match the event → `time.monotonic()` less the time it stood still."""
+        now = time.monotonic()
+        if self._frozen:
+            self._idle += now - self._tick
+        self._tick, wanted = now, self._event.is_set()
+        if wanted != self._frozen and (pid := self.pid()) and _set_frozen(pid, wanted):
+            self._frozen = wanted
+        return now - self._idle
+
+
+def _set_frozen(pid: int, frozen: bool) -> bool:
+    """Stop the process, or let it run on → whether it worked (one that is ending refuses; the next poll tries)."""
+    if os.name != "nt":
+        os.kill(pid, signal.SIGSTOP if frozen else signal.SIGCONT)
+        return True
+    import ctypes
+    kernel, nt = ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    process = ctypes.c_void_p(kernel.OpenProcess(0x0800, False, pid))  # PROCESS_SUSPEND_RESUME
+    if not process:
+        return False
+    status = (nt.NtSuspendProcess if frozen else nt.NtResumeProcess)(process)
+    kernel.CloseHandle(process)
+    return status == 0
 
 
 class Latest:
@@ -76,7 +115,7 @@ def run(cmd, out: Path, p, on_new) -> tuple[int, str, Any]:
             except subprocess.TimeoutExpired:
                 pass
             if p.cancel is not None and p.cancel.is_set():
-                raise OptimizeCancelled("optimize cancelled")
+                raise Cancelled("optimize cancelled")
             now = clock()
             if pause and not seen and pause.pid() is None:
                 start = now  # the limit kept here starts with the child's `optimize`
