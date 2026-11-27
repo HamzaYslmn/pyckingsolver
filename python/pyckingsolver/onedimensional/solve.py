@@ -36,6 +36,7 @@ class Solution(CsvSolution):
 
     def item_length(self): return self._metric("ItemLength")
     def bin_length(self): return self._metric("BinLength")
+    def net_cost(self): return self._metric("NetCost")
 
 
 @dataclass

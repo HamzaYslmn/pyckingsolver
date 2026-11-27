@@ -66,16 +66,16 @@ wheels = [
 
 [[package]]
 name = "packingsolver"
-version = "0.1.1382"
+version = "0.1.1391"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/28/40/5532007525b7ee8c57f9209d02857e4f4d46c7c4ad62287834f89642404f/packingsolver-0.1.1382.tar.gz", hash = "sha256:1cd48607fd647c1a9fa3149f1844d8e26394e5fcd219ca175c32f18fbca17117", size = 1178120, upload-time = "2026-11-21T19:28:39.675Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a1/bc/d8fe0bf38be82d610acbb53eb2509d2ac5aa9e48d3950e232e664e405c2c/packingsolver-0.1.1391.tar.gz", hash = "sha256:ca26202e2293632f104779f593284c314fd8bef46cbbe4d93d581ac8487d9b22", size = 1204503, upload-time = "2026-11-26T19:56:32.32Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/94/38/f4e717fcc8951ba1a44c47996ed77e411d9e5c9cf7d70f00defbaadb2f96/packingsolver-0.1.1382-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:789b35349f32a455c2a568fc71ab229a5913579c30fe1dc222ae5a3d68b0d6b7", size = 4973920, upload-time = "2026-11-21T19:28:29.383Z" },
-    { url = "https://files.pythonhosted.org/packages/aa/4a/d3b62f34cfd9d2b0d21c71c806e6ab5579213f2d6d178dd04ac643291f72/packingsolver-0.1.1382-cp312-abi3-macosx_11_0_x86_64.whl", hash = "sha256:521bb5744c85666c1ee6c19af5bf57c5639674b4d1fe9f72bbb06d253179a58e", size = 5633568, upload-time = "2026-11-21T19:28:31.368Z" },
-    { url = "https://files.pythonhosted.org/packages/a7/7e/0af17d65c773d4b183375fcf0d0dfba9a2b15f7ca215ed9d0eb4ff411585/packingsolver-0.1.1382-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3c4e3505c43e72b9b25da62963e50a362e45ddef6bffd07cb3caf0065889fae3", size = 6325559, upload-time = "2026-11-21T19:28:33.074Z" },
-    { url = "https://files.pythonhosted.org/packages/ca/6e/8ad21aebba7562b00f4cd947cd21058234fd400bb5d1f223dd42baf4e80b/packingsolver-0.1.1382-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a42e4706509aa235fe95eac2280bd55ae397b6ce43621c41f16b778494bd6da9", size = 6892685, upload-time = "2026-11-21T19:28:34.616Z" },
-    { url = "https://files.pythonhosted.org/packages/69/5a/f659dd638e20201728e7c9c28eddf3b9f01ba333e743d9ec9c56caecb213/packingsolver-0.1.1382-cp312-abi3-win32.whl", hash = "sha256:1c68a7ba208d5fa7d3953cee147c469197667e532264e9092849f7999909bd3e", size = 4186486, upload-time = "2026-11-21T19:28:36.325Z" },
-    { url = "https://files.pythonhosted.org/packages/00/c4/0df53eca58b21840579f5a651b33a5cee591c6fa1e70f3dfb41e4a78074a/packingsolver-0.1.1382-cp312-abi3-win_amd64.whl", hash = "sha256:fc8e8244dae56913c46699b3f8473ca641bfbec6ace576360180f49388c8a7b1", size = 4561550, upload-time = "2026-11-21T19:28:37.852Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/60/33630138c779551b7dc7013403e34bb103d86b3c0ac43555ffc39a7ad3ad/packingsolver-0.1.1391-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:c88400f955314ab6070b955a864bfc1d186f510cf58670dfc82e1f75cb7bad21", size = 5015483, upload-time = "2026-11-26T19:56:21.496Z" },
+    { url = "https://files.pythonhosted.org/packages/47/f0/e13e654ee2e36d83d1de3db180cdf2354e2efe58343889b67d702e6f81e7/packingsolver-0.1.1391-cp312-abi3-macosx_11_0_x86_64.whl", hash = "sha256:bbaa2ff9fc567619a9ffdc3ec6da225aed604f99533abe69eecad844bf853b7a", size = 5675496, upload-time = "2026-11-26T19:56:23.492Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/7a/01c046ce8b6c904e807dd02ed9eb314e63d9b7b9fe67ab2f482cacec0a19/packingsolver-0.1.1391-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:55dc60943b1b2f3d0437216fd917313b82ff6623c1772df6835e35b754bf7414", size = 6389772, upload-time = "2026-11-26T19:56:25.332Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/9a/0abe15af17bf3d6aa26028a5eb6178a97df1e7b9d3c04873f4e602ef8bad/packingsolver-0.1.1391-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:6710bf98a9ac802e90f5137e01755cc124f34bb06ef85f9f6c7cf6a546fc72a2", size = 6957013, upload-time = "2026-11-26T19:56:26.924Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/9c/ad60ac46366556d84f7f87158822874f967644853cfb0c6ad37ca7f58859/packingsolver-0.1.1391-cp312-abi3-win32.whl", hash = "sha256:de4bee5c69c24b355d219fc3b5384ac5403a68fbe7aa6e6e2a4b014ad8f0a299", size = 4222200, upload-time = "2026-11-26T19:56:28.924Z" },
+    { url = "https://files.pythonhosted.org/packages/bd/80/524452e9b6471ac217d0701c6f6a90ea32c85921683a94acf7bba514e991/packingsolver-0.1.1391-cp312-abi3-win_amd64.whl", hash = "sha256:bff96eff1aacfb0941a192b5d6441a92a46dc118351c96429a7c4d509d9355c6", size = 4597737, upload-time = "2026-11-26T19:56:30.61Z" },
 ]
 
 [[package]]
@@ -142,7 +142,7 @@ wheels = [
 
 [[package]]
 name = "pyckingsolver"
-version = "0.12.0"
+version = "0.12.1"
 source = { editable = "../python" }
 dependencies = [
     { name = "packingsolver" },
@@ -151,7 +151,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "packingsolver", specifier = "==0.1.1382" },
+    { name = "packingsolver", specifier = "==0.1.1391" },
     { name = "shapely", specifier = ">=2.0" },
 ]
 

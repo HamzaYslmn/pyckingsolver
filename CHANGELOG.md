@@ -2,11 +2,14 @@
 
 ## 0.12.1
 
-- Solver at upstream `3ff7abc2` (`packingsolver==0.1.1386`): the objective
-  `Objective.VariableSizedBinPackingWithLeftovers` (the cost of the bins less a refund for each leftover; irregular
-  and box), `set_leftover_value_type(LeftoverValueType.SquaredArea | Depth)`, and leftover shapes `*Cut` and
-  `*Staircase` in `LeftoverMode`. The leftover post-process, in the not-anytime modes, also serves BinPacking,
-  VariableSizedBinPacking and Knapsack.
+- Solver at upstream `bf3a79c8` (`packingsolver==0.1.1391`): the objective
+  `Objective.VariableSizedBinPackingWithLeftovers` (the cost of the bins less a refund for each leftover;
+  irregular, box and onedimensional, where the onedimensional `Solution.net_cost()` reads it),
+  `set_leftover_value_type(LeftoverValueType.SquaredArea | Depth)`, and leftover shapes `*Cut` and
+  `*Staircase` in `LeftoverMode`, which the irregular tree searches now handle in every leftover mode. The
+  leftover post-process, in the not-anytime modes, also serves BinPacking, VariableSizedBinPacking and
+  Knapsack. Irregular periodic packing drops dominated staircase blocks and checks the time limit while
+  building its blocks.
 - The folder shared by the three modules is `pyckingsolver.wrapper` (was `_core`), one file per job.
 - `OptimizeParameters.pause` (irregular, box, onedimensional): anything with `.is_set()`; while set the solve
   is frozen, and once cleared it goes on exactly where it stopped. A pause counts in no limit.

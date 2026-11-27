@@ -29,7 +29,7 @@ classifiers = [
 ]
 dependencies = [
     "shapely>=2.0",
-    "packingsolver==0.1.1382",  # upstream's own module, one release per master commit: the solver pin
+    "packingsolver==0.1.1391",  # upstream's own module, one release per master commit: the solver pin
 ]
 
 [project.urls]

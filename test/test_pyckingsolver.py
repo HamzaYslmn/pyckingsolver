@@ -226,6 +226,14 @@ def test_leftovers():
             builder.build()  # an unknown name throws here
         out = module.optimize(instance, time_limit=10, optimization_mode=ps.OptimizationMode.NotAnytime)
         assert out.solution.number_of_items() == (3 if module is ps else 9), module.__name__
+    # Upstream's own case: the long bin (cost 1) leaves 50 refunded 1/100 * 50^2/100 = 0.25, beating the short (cost 10).
+    ib = ps.onedimensional.InstanceBuilder()
+    ib.set_objective(ps.Objective.VariableSizedBinPackingWithLeftovers)
+    ib.add_bin_type(100, cost=1)
+    ib.add_bin_type(50, cost=10)
+    ib.add_item_type(50)
+    sol = ps.onedimensional.optimize(ib.build(), optimization_mode=ps.OptimizationMode.NotAnytimeSequential).solution
+    assert [b.bin_type_id for b in sol.bins] == [0] and sol.cost() == 1 and abs(sol.net_cost() - 0.75) < 1e-9, sol.net_cost()
     print(f"   leftovers: {len(ps.LeftoverMode)} + {len(ps.box.LeftoverMode)} shapes x {len(ps.LeftoverValueType)} "
           "value types read, the refund objective solved")
 

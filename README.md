@@ -177,7 +177,7 @@ Measured on the solver:
 
 ## What's new in 0.12.1
 
-`pause`: freeze a running solve and let it go on where it stopped. Solver at upstream `3ff7abc2`: the objective
+`pause`: freeze a running solve and let it go on where it stopped. Solver at upstream `bf3a79c8`: the objective
 `VariableSizedBinPackingWithLeftovers`, `set_leftover_value_type`, new leftover shapes. History in
 [CHANGELOG.md](CHANGELOG.md).
 
