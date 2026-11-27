@@ -82,8 +82,8 @@ an anticlockwise / clockwise arc to the next vertex), `build_path`, `build_trian
 
 | Method | |
 |---|---|
-| `set_objective(Objective.X)` | `BinPacking`, `BinPackingWithLeftovers`, `OpenDimensionX`, `OpenDimensionY`, `OpenDimensionXY`, `Knapsack`, `VariableSizedBinPacking`, `Feasibility` |
-| `set_item_item_minimum_spacing`, `set_open_dimension_xy_aspect_ratio`, `set_leftover_mode`, `set_leftover_all_bins` | instance parameters |
+| `set_objective(Objective.X)` | `BinPacking`, `BinPackingWithLeftovers`, `OpenDimensionX`, `OpenDimensionY`, `OpenDimensionXY`, `Knapsack`, `VariableSizedBinPacking`, `VariableSizedBinPackingWithLeftovers`, `Feasibility` |
+| `set_item_item_minimum_spacing`, `set_open_dimension_xy_aspect_ratio`, `set_leftover_mode`, `set_leftover_value_type`, `set_leftover_all_bins` | instance parameters |
 | `add_bin_type(shape, *, cost, item_bin_minimum_spacing, copies, copies_min)` | `cost` defaults to the area, `copies` to 1, -1 is infinite |
 | `add_defect(bin_type_id, type, shape)`, `set_item_defect_minimum_spacing(bin_type_id, defect_id, spacing)` | `type` -1 is untyped |
 | `add_bin_type_resource(bin_type_id, capacity, penalize, penalty)`, `add_resource_consumption(bin_type_id, resource_id, item_type_id, schedule)`, `set_bin_type_resource_tolerance` | per-copy consumption |
@@ -175,11 +175,11 @@ Measured on the solver:
   discs at 4 with a resource gives profit 48; `copies=4` instead gives 64. A resource every item type
   consumes (the `resource` scenario) behaves.
 
-## What's new in 0.12.0
+## What's new in 0.12.1
 
-Every upstream parameter on `OptimizeParameters`, solved through upstream's own module (no bundled
-binaries); `ps.irregular`, `ps.box` (3D) and `ps.onedimensional` with one layout; `optimize(instance,
-**overrides)`; Python 3.13+; solver at upstream `fd246f7f`. History in [CHANGELOG.md](CHANGELOG.md).
+`pause`: freeze a running solve and let it go on where it stopped. Solver at upstream `3ff7abc2`: the objective
+`VariableSizedBinPackingWithLeftovers`, `set_leftover_value_type`, new leftover shapes. History in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Solver version
 

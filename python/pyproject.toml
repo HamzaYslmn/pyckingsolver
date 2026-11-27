@@ -1,6 +1,6 @@
 [project]
 name = "pyckingsolver"
-version = "0.12.0"
+version = "0.12.1"
 description = "Shapely-based Python interface for PackingSolver: 2D irregular nesting, 3D box and 1D packing"
 requires-python = ">=3.13"
 readme = {file = "README.md", content-type = "text/markdown"}  # copied in from ../README.md before build; hatchling refuses paths outside the project

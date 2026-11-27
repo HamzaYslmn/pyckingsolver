@@ -5,7 +5,7 @@ from __future__ import annotations
 import enum
 import math
 
-from pyckingsolver.wrapper.instance import Builder, lengths
+from pyckingsolver.wrapper.instance import Builder, LeftoverValueType, lengths
 
 
 class Rotation(str, enum.Enum):
@@ -26,6 +26,11 @@ class LeftoverMode(str, enum.Enum):
     XZ = "XZ"
     YZ = "YZ"
     XYZ = "XYZ"
+    XYCut = "XYCut"
+    XZCut = "XZCut"
+    YZCut = "YZCut"
+    XYZCut = "XYZCut"
+    Staircase = "Staircase"
 
 
 class InstanceBuilder(Builder):
@@ -34,6 +39,9 @@ class InstanceBuilder(Builder):
 
     def set_leftover_mode(self, leftover_mode: LeftoverMode) -> None:
         self._data["leftover_mode"] = LeftoverMode(leftover_mode).value
+
+    def set_leftover_value_type(self, leftover_value_type: LeftoverValueType) -> None:
+        self._data["leftover_value_type"] = LeftoverValueType(leftover_value_type).value
 
     def set_leftover_all_bins(self, leftover_all_bins: bool) -> None:
         self._data["leftover_all_bins"] = leftover_all_bins

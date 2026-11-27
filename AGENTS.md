@@ -1,8 +1,8 @@
 # pyckingsolver: Agent Knowledge
 
 Python front end to [fontanf/packingsolver](https://github.com/fontanf/packingsolver)'s irregular (2D
-nesting), box (3D) and onedimensional problems. Wrapper `0.12.0`; solver `packingsolver==0.1.1382` from
-PyPI (upstream master `fd246f7f`).
+nesting), box (3D) and onedimensional problems. Wrapper `0.12.1`; solver `packingsolver==0.1.1386` from
+PyPI (upstream master `3ff7abc2`).
 
 **Design rule.** Each module mirrors upstream's own Python module of the same name
 (`extern/packingsolver/python/src/<problem>.cpp`, `common.hpp`): same class, method, argument, field and

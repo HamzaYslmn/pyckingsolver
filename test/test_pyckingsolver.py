@@ -51,6 +51,7 @@ def test_instance_json():
     ib.set_objective(ps.Objective.Knapsack)
     ib.set_item_item_minimum_spacing(2.5)
     ib.set_leftover_mode(ps.LeftoverMode.TopRight)
+    ib.set_leftover_value_type(ps.LeftoverValueType.Depth)
     b = ib.add_bin_type(Polygon(box(0, 0, 100, 50).exterior, [[(40, 20), (60, 20), (60, 30)]]),
                         item_bin_minimum_spacing=1, copies=3)
     t = ib.add_item_type(cw, profit=7, copies=3, copies_min=1, allowed_rotations=[(0, 0, False), (90, 90, True)])
@@ -59,7 +60,8 @@ def test_instance_json():
     d = ib.build().to_json()
 
     assert d["objective"] == "knapsack"
-    assert d["parameters"] == {"item_item_minimum_spacing": 2.5, "leftover_mode": "TopRight"}
+    assert d["parameters"] == {"item_item_minimum_spacing": 2.5, "leftover_mode": "TopRight",
+                               "leftover_value_type": "Depth"}
     item = d["item_types"][0]
     assert item["vertices"] == [{"x": 10, "y": 0}, {"x": 10, "y": 10}, {"x": 0, "y": 10}, {"x": 0, "y": 0}]
     assert item["holes"][0]["vertices"][1] == {"x": 8, "y": 2}, "every ring goes out counter-clockwise"
@@ -96,10 +98,16 @@ def test_every_parameter_is_exposed():
                "set_weight_tolerance",  # no JSON key: upstream derives it from the bins
                "set_item_types_profits_auto",  # needs defaults upstream resolves in C++ (weights, infinite copies)
                "add_item_type_precedence"}  # no JSON key
+    # rectangleguillotine's and boxstacks' objectives, in the enum every problem type shares:
+    others = {"BinPackingCuttingCost", "SequentialOneDimensionalRectangleSubproblem"}
     for name in ("irregular", "box", "onedimensional"):
         up = {k for k in dir(importlib.import_module(f"packingsolver.{name}").InstanceBuilder) if not k.startswith("_")}
         mine = {k for k in dir(getattr(ps, name).InstanceBuilder) if not k.startswith("_")}
         assert up - mine <= no_json, f"{name} builder lacks {sorted(up - mine - no_json)}"
+        for enum in ("Objective", "LeftoverMode", "LeftoverValueType", "OptimizationMode"):
+            if up := getattr(importlib.import_module(f"packingsolver.{name}"), enum, None):
+                lacks = set(up.__members__) - set(getattr(getattr(ps, name), enum).__members__) - others
+                assert not lacks, f"{name}.{enum} lacks {sorted(lacks)}"
     try:
         ps.optimize(ps.InstanceBuilder().build(), not_a_parameter=1)
         raise AssertionError("a misspelt parameter was accepted")
@@ -192,6 +200,34 @@ def test_copies_min_fixed_items_resources_infeasible():
     out = ps.optimize(ib.build(), params(time_limit=2))
     assert out.is_proven_infeasible and out.solution.number_of_bins() == 0
     print("   copies_min forces an item, capacity 3 caps at 3, 3 pins flagged, infeasible reported")
+
+
+def test_leftovers():
+    """Upstream's reader takes every leftover shape and value type the builders send, and the objective which refunds
+    leftovers solves."""
+    import io
+    import itertools
+    import packingsolver.box
+    import packingsolver.irregular
+    for module, upstream, add in (
+            (ps, packingsolver.irregular, lambda ib: (ib.add_bin_type(ps.build_rectangle(100, 100), copies=2),
+                                                      ib.add_item_type(ps.build_rectangle(60, 40), copies=3))),
+            (ps.box, packingsolver.box, lambda ib: (ib.add_bin_type(10, 10, 10, copies=2),
+                                                    ib.add_item_type(5, 5, 5, copies=9)))):
+        for mode, value_type in itertools.product(module.LeftoverMode, module.LeftoverValueType):
+            ib = module.InstanceBuilder()
+            ib.set_objective(ps.Objective.VariableSizedBinPackingWithLeftovers)
+            ib.set_leftover_mode(mode)
+            ib.set_leftover_value_type(value_type)
+            add(ib)
+            instance = ib.build()
+            builder = upstream.InstanceBuilder()
+            builder.read(io.StringIO(json.dumps(instance.data)))
+            builder.build()  # an unknown name throws here
+        out = module.optimize(instance, time_limit=10, optimization_mode=ps.OptimizationMode.NotAnytime)
+        assert out.solution.number_of_items() == (3 if module is ps else 9), module.__name__
+    print(f"   leftovers: {len(ps.LeftoverMode)} + {len(ps.box.LeftoverMode)} shapes x {len(ps.LeftoverValueType)} "
+          "value types read, the refund objective solved")
 
 
 def test_new_solution_callback_and_cancel():

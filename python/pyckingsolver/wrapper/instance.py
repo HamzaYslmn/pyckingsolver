@@ -22,6 +22,7 @@ class Objective(str, enum.Enum):
     OpenDimensionXY = "open-dimension-xy"
     Knapsack = "knapsack"
     VariableSizedBinPacking = "variable-sized-bin-packing"
+    VariableSizedBinPackingWithLeftovers = "variable-sized-bin-packing-with-leftovers"
     Feasibility = "feasibility"
 
 
@@ -31,6 +32,11 @@ class OptimizationMode(str, enum.Enum):
     NotAnytimeDeterministic = "NotAnytimeDeterministic"
     NotAnytimeSequential = "NotAnytimeSequential"
     Exact = "Exact"
+
+
+class LeftoverValueType(str, enum.Enum):
+    SquaredArea = "SquaredArea"
+    Depth = "Depth"
 
 
 class LinearProgrammingSolver(str, enum.Enum):

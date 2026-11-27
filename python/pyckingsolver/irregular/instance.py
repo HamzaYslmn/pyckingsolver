@@ -8,7 +8,7 @@ from typing import Any
 
 from shapely.geometry import MultiPolygon, Polygon
 
-from pyckingsolver.wrapper.instance import Builder
+from pyckingsolver.wrapper.instance import Builder, LeftoverValueType
 from pyckingsolver.irregular.shape import Shape, ShapeWithHoles
 from pyckingsolver.irregular.shapely_adapter import polygon_json
 
@@ -34,6 +34,14 @@ class LeftoverMode(str, enum.Enum):
     Right = "Right"
     Bottom = "Bottom"
     Top = "Top"
+    BottomLeftCut = "BottomLeftCut"
+    BottomRightCut = "BottomRightCut"
+    TopLeftCut = "TopLeftCut"
+    TopRightCut = "TopRightCut"
+    BottomLeftStaircase = "BottomLeftStaircase"
+    BottomRightStaircase = "BottomRightStaircase"
+    TopLeftStaircase = "TopLeftStaircase"
+    TopRightStaircase = "TopRightStaircase"
 
 
 class LocalSearchWeightingScheme(str, enum.Enum):
@@ -61,6 +69,9 @@ class InstanceBuilder(Builder):
 
     def set_leftover_mode(self, leftover_mode: LeftoverMode) -> None:
         self._data["parameters"]["leftover_mode"] = LeftoverMode(leftover_mode).value
+
+    def set_leftover_value_type(self, leftover_value_type: LeftoverValueType) -> None:
+        self._data["parameters"]["leftover_value_type"] = LeftoverValueType(leftover_value_type).value
 
     def set_leftover_all_bins(self, leftover_all_bins: bool) -> None:
         self._data["parameters"]["leftover_all_bins"] = leftover_all_bins

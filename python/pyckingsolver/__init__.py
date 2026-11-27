@@ -18,4 +18,4 @@ Each module has the same five names: `InstanceBuilder`, `OptimizeParameters`, `o
 from pyckingsolver import box, irregular, onedimensional
 from pyckingsolver.irregular import *  # noqa: F403  the irregular names at the top level
 
-__version__ = "0.12.0"
+__version__ = "0.12.1"

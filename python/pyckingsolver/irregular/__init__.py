@@ -11,7 +11,9 @@
     output = psi.optimize(ib.build(), time_limit=30)
 """
 
-from pyckingsolver.wrapper.instance import Instance, LinearProgrammingSolver, Objective, OptimizationMode
+from pyckingsolver.wrapper.instance import (
+    Instance, LeftoverValueType, LinearProgrammingSolver, Objective, OptimizationMode,
+)
 from pyckingsolver.wrapper.child import OptimizeCancelled
 from pyckingsolver.wrapper.solve import Output
 from pyckingsolver.irregular.instance import InstanceBuilder, LeftoverMode, LocalSearchWeightingScheme
@@ -25,9 +27,10 @@ from pyckingsolver.irregular.solve import (
 )
 
 __all__ = [  # also what `import pyckingsolver as ps` puts at the top level
-    "Instance", "InstanceBuilder", "LeftoverMode", "LinearProgrammingSolver", "LocalSearchWeightingScheme", "Objective",
-    "OptimizationMode", "OptimizeCancelled", "OptimizeParameters", "Output", "Point", "ReductionParameters", "Shape",
-    "ShapeElement", "ShapeElementOrientation", "ShapeElementType", "ShapeWithHoles", "Solution", "SolutionBin",
-    "SolutionItem", "build_circle", "build_circular_arc", "build_line_segment", "build_path", "build_rectangle",
-    "build_shape", "build_square", "build_triangle", "from_shapely", "optimize", "to_shapely",
+    "Instance", "InstanceBuilder", "LeftoverMode", "LeftoverValueType", "LinearProgrammingSolver",
+    "LocalSearchWeightingScheme", "Objective", "OptimizationMode", "OptimizeCancelled", "OptimizeParameters", "Output",
+    "Point", "ReductionParameters", "Shape", "ShapeElement", "ShapeElementOrientation", "ShapeElementType",
+    "ShapeWithHoles", "Solution", "SolutionBin", "SolutionItem", "build_circle", "build_circular_arc",
+    "build_line_segment", "build_path", "build_rectangle", "build_shape", "build_square", "build_triangle",
+    "from_shapely", "optimize", "to_shapely",
 ]

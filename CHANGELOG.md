@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.12.1
 
+- Solver at upstream `3ff7abc2` (`packingsolver==0.1.1386`): the objective
+  `Objective.VariableSizedBinPackingWithLeftovers` (the cost of the bins less a refund for each leftover; irregular
+  and box), `set_leftover_value_type(LeftoverValueType.SquaredArea | Depth)`, and leftover shapes `*Cut` and
+  `*Staircase` in `LeftoverMode`. The leftover post-process, in the not-anytime modes, also serves BinPacking,
+  VariableSizedBinPacking and Knapsack.
+- The folder shared by the three modules is `pyckingsolver.wrapper` (was `_core`), one file per job.
 - `OptimizeParameters.pause` (irregular, box, onedimensional): anything with `.is_set()`; while set the solve
   is frozen, and once cleared it goes on exactly where it stopped. A pause counts in no limit.
 
