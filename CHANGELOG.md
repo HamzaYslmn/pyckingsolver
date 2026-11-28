@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.6
+
+Leaner code, same results and options. `load()` no longer pads keys for a file's types up front (they are
+padded when a later type is added), so a JSON file missing `item_types` or `bin_types` now fails at the first
+`add_*` instead of inside `load()`. `Result(...)` lost its `certificate` argument (the output already carries it).
+
 ## 1.0.5
 
 A solve no longer touches the disk. This replaces 1.0.4's hand-off through a temporary folder (instance,
