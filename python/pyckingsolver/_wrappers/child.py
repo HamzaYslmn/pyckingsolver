@@ -70,22 +70,22 @@ def _set_frozen(pid: int, frozen: bool) -> bool:
 
 
 class Latest:
-    """The newest whole solution the child wrote (`<n>.json` appears last, so its `<n>.cert` is complete). A poll is
-    one directory listing; the files are read only when a newer pair appears, and the older pairs are deleted then
-    (here, not in the child: a delete failing on Windows must not end the solve)."""
+    """The newest solution the child wrote (`<n>.sol`, renamed into place whole: the metrics on its first line, the
+    certificate after). A poll is one directory listing; a file is read only when a newer one appears, and the older
+    ones are deleted then (here, not in the child: a delete failing on Windows must not end the solve)."""
 
     def __init__(self, out: Path):
         self.out, self.n, self.found = out, 0, None
 
     def __call__(self, tries: int = 1) -> tuple[str, dict] | None:
         """`tries`: reads of a held file, `_POLL` apart, before keeping the last solution read (the next poll retries)."""
-        numbers = [int(f.name[:-5]) for f in self.out.glob("*.json") if f.name[:-5].isdigit()]
+        numbers = [int(f.stem) for f in self.out.glob("*.sol")]
         n = max(numbers, default=0)
         if n > self.n:
-            cert, data = self.out / f"{n}.cert", self.out / f"{n}.json"
             for left in range(tries, 0, -1):  # Windows: a virus scanner or indexer can hold a fresh file for seconds
                 try:
-                    self.found = cert.read_text(encoding="utf-8"), json.loads(data.read_text(encoding="utf-8"))
+                    metrics, cert = (self.out / f"{n}.sol").read_text(encoding="utf-8").split("\n", 1)
+                    self.found = cert, json.loads(metrics)
                     break
                 except PermissionError:
                     if left == 1:
@@ -93,11 +93,10 @@ class Latest:
                     time.sleep(_POLL)
             for old in numbers:
                 if old < n:
-                    for f in (self.out / f"{old}.cert", self.out / f"{old}.json"):
-                        try:
-                            f.unlink(missing_ok=True)
-                        except OSError:  # held open the same way: the temporary folder goes at the end anyway
-                            pass
+                    try:
+                        (self.out / f"{old}.sol").unlink(missing_ok=True)
+                    except OSError:  # held open the same way: the temporary folder goes at the end anyway
+                        pass
             self.n = n
         return self.found
 

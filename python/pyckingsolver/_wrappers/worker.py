@@ -3,16 +3,17 @@
     python -P worker.py <problem> <calls.json> <parameters.json> <out_dir>
 
 Runs the builder calls (`solve.py`: a `read` of the instance JSON first, for the JSON problems), sets every
-given parameter by its name, and writes each new best solution as `<n>.cert` (upstream's certificate) then `<n>.json`
-(`output.to_json()` plus `IsProvenOptimal`). Each file is written under a temporary name and renamed to a name never
-used before, so the parent never meets a half-written file, and never one it holds open (Windows refuses to replace
-those).
+given parameter by its name, and writes each new best solution as one `<n>.sol`: `output.to_json()` plus
+`IsProvenOptimal` on its first line, upstream's certificate after. It is written under a temporary name and renamed to
+a name never used before, so the parent never meets a half-written file, and never one it holds open (Windows refuses
+to replace those).
 """
 
 import importlib
 import json
 import os
 import sys
+import time
 
 
 def _decode(module, value):
@@ -35,6 +36,18 @@ def _set(module, target, values: dict) -> None:
             setattr(target, name, value)
 
 
+def _rename(tmp: str, name: str) -> None:
+    """Windows: a virus scanner can hold a fresh file and refuse its rename. Retried for up to 5 s, as long as the
+    parent's final read waits, then raised."""
+    for _ in range(99):
+        try:
+            os.rename(tmp, name)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    os.rename(tmp, name)  # the 100th try raises
+
+
 def main(problem: str, calls_path: str, parameters_path: str, out: str) -> None:
     module = importlib.import_module(f"packingsolver.{problem}")
     builder = module.InstanceBuilder()
@@ -51,14 +64,13 @@ def main(problem: str, calls_path: str, parameters_path: str, out: str) -> None:
     def write(output) -> None:
         nonlocal count
         count += 1
-        base = os.path.join(out, str(count))
-        output.solution.write(base + ".cert.tmp")
-        os.rename(base + ".cert.tmp", base + ".cert")
         data = output.to_json()
         data["IsProvenOptimal"] = output.is_proven_optimal()
-        with open(base + ".json.tmp", "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        os.rename(base + ".json.tmp", base + ".json")  # last: the solution is whole once this exists
+        base = os.path.join(out, str(count))
+        with open(base + ".tmp", "w", encoding="utf-8") as f:
+            f.write(json.dumps(data) + "\n")
+            output.solution.write(f)
+        _rename(base + ".tmp", base + ".sol")
 
     parameters.new_solution_callback = write
     # For a pause, written here because `optimize` starts upstream's clock. A Windows venv's python is a launcher:

@@ -142,8 +142,8 @@ class Result:
     """What `solve()` found: the stock used (named by the job: `sheets`, `plates`, `bars`, `containers`, `trucks`),
     one entry per physical piece, the `unplaced` keys, and the numbers. False when nothing was found."""
 
-    def __init__(self, output: Output, used: list, unplaced: list, certificate: str):
-        self._used, self.unplaced, self._certificate = used, unplaced, certificate
+    def __init__(self, output: Output, used: list, unplaced: list, certificate: str | None, saved: Callable[..., str]):
+        self._used, self.unplaced, self._certificate, self._saved = used, unplaced, certificate, saved
         self.metrics: dict[str, Any] = output.metrics  # upstream's numbers: the bounds, every metric under "Solution"
         self.time: float = self.metrics.get("Time", 0.0)
         self.proven_optimal: bool = self.metrics.get("IsProvenOptimal", False)
@@ -157,7 +157,7 @@ class Result:
 
     def save(self, path: str | Path) -> None:
         """Upstream's certificate of the solution."""
-        Path(path).write_text(self._certificate, encoding="utf-8")
+        Path(path).write_text(self._saved(self._certificate), encoding="utf-8")
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({len(self._used)} used, {len(self.unplaced)} unplaced, cost {self.cost:g})"
@@ -296,7 +296,7 @@ class Job:
         used = [self._piece(rows, self._stock_key(bin_type_id), take)
                 for bin_type_id, copies, rows in self._bins(output.certificate) for _ in range(copies)]
         unplaced = [k for keys, feed in zip(self._keys, feeds) if not isinstance(keys, _Same) for k in feed]
-        return self._result(output, used, unplaced, self._saved(output.certificate))
+        return self._result(output, used, unplaced, output.certificate, self._saved)
 
     def _bins(self, certificate: str | None) -> list[tuple[int, int, list]]:
         """Upstream's CSV certificate (a header, then a `BIN` row and that bin's rows) → per bin: its type id, its

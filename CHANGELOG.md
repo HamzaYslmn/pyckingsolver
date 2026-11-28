@@ -1,12 +1,22 @@
 # Changelog
 
+## 1.0.4
+
+Fix: in 1.0.3 too, a virus scanner or indexer holding a fresh solution file as the child renamed it into place
+ended the solve (`PermissionError`, then "packingsolver.irregular failed (exit 1)"). The rename now retries for
+up to 5 s, as long as the final read waits.
+
+`Result.save()` writes the same file as before, but builds it only when called, so reading a result parses the
+certificate once. Each new best is one `<n>.sol` file (the metrics line, then the certificate) instead of a
+`.cert` and `.json` pair.
+
 ## 1.0.3
 
 Fix: 1.0.1's retry gave up after 1 s and raised, and a Windows CI runner held a solution file longer while
 the child was paused. A held file now never ends the solve: the watcher keeps the last solution read and
 tries again on its next poll, and the final read after the child exits waits up to 5 s.
 
-## 1.0.2 (tagged, never published: its Windows CI run hit the fix above)
+## 1.0.2 (never published: its Windows CI run hit the fix above)
 
 Solver: `packingsolver==0.1.1396` (upstream `3b545e55`). columngenerationsolver bumped: its limited
 discrepancy search takes a stop factor instead of an on/off automatic stop, and upstream sets the factor

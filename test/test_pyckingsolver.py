@@ -28,7 +28,7 @@ from shapely.affinity import rotate, scale, translate
 from shapely.geometry import Point, Polygon, box
 
 import pyckingsolver as pk
-from pyckingsolver._wrappers import child
+from pyckingsolver._wrappers import child, worker
 from pyckingsolver._wrappers.options import Direction, LocalSearchWeightingScheme
 from pyckingsolver._wrappers.solve import _NOT_SENT
 from pyckingsolver.job import LinearProgrammingSolver, OptimizationMode
@@ -537,14 +537,14 @@ _SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 
 
 def _writer(out, certs, gap, items=None):
-    """A child writing each certificate as the worker does (`<n>.cert`, then `<n>.json` last), `gap` apart, then
+    """A child writing each certificate as the worker does (`<n>.sol`: the metrics line, then it), `gap` apart, then
     hanging: a stalling solve. `items[n]` is the n-th solution's item count (default n + 1)."""
     items = items or list(range(1, len(certs) + 1))
     return [sys.executable, "-c", f"import json,os,time\nout=r'{out}'\n"
             f"open(os.path.join(out,f'{{os.getpid()}}.pid'),'w').close()\n"
             f"for n,(c,k) in enumerate(zip({certs!r},{items!r}),1):\n"
-            f"    open(os.path.join(out,f'{{n}}.cert'),'w').write(c)\n"
-            f"    open(os.path.join(out,f'{{n}}.json'),'w').write(json.dumps({{'Solution':{{'NumberOfItems':k}}}}))\n"
+            f"    open(os.path.join(out,f'{{n}}.tmp'),'w').write(json.dumps({{'Solution':{{'NumberOfItems':k}}}})+chr(10)+c)\n"
+            f"    os.rename(os.path.join(out,f'{{n}}.tmp'),os.path.join(out,f'{{n}}.sol'))\n"
             f"    time.sleep({gap})\ntime.sleep(30)"]
 
 
@@ -573,8 +573,7 @@ def test_watchdog():
 
     with tempfile.TemporaryDirectory() as tmp:  # Windows: a scanner holding a fresh file made the read raise
         out, real, calls = Path(tmp), Path.read_text, []
-        (out / "1.cert").write_text("held")
-        (out / "1.json").write_text('{"Solution": {"NumberOfItems": 1}}')
+        (out / "1.sol").write_text('{"Solution": {"NumberOfItems": 1}}\nheld')
 
         def held_once(self, *args, **kwargs):
             calls.append(self.name)
@@ -588,7 +587,15 @@ def test_watchdog():
         finally:
             Path.read_text = real
         assert first is None and found and found[0] == "held", "a held file waits for the next poll, never raises"
-    print("   watchdog: first/stall stops, each new layout once, bound rewrites, the empty start and a held file")
+
+    with mock.patch.object(worker.time, "sleep"), mock.patch.object(worker.os, "rename") as rename:
+        rename.side_effect = [PermissionError(13, "held open"), PermissionError(13, "held open"), None]
+        worker._rename("1.tmp", "1.sol")
+        assert rename.call_count == 3, "a held temporary file is renamed once it is let go"
+        rename.side_effect = PermissionError(13, "held open")
+        with raises(PermissionError):
+            worker._rename("1.tmp", "1.sol")
+    print("   watchdog: first/stall stops, each new layout once, bound rewrites, the empty start, held files")
 
 
 if __name__ == "__main__":
