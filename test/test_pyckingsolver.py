@@ -491,7 +491,7 @@ def test_pause():
     certs = [f"layout {i}" for i in range(40)]
     threading.Timer(1, pause.set).start()
     threading.Timer(2.5, pause.clear).start()
-    code, text, t, seen = _watch(lambda o: _writer(o, certs, 0.1), stall_timeout=1, time_limit=2, pause=pause)
+    code, text, t, seen = _watch(_writer(certs, 0.1), stall_timeout=1, time_limit=2, pause=pause)
     assert code == 0 and 3.2 < t < 7, f"2 s of work plus a 1.5 s pause took {t:.1f} s (stall_timeout 1 s meanwhile)"
     assert seen == certs[:len(seen)] and text == seen[-1], "no layout lost or repeated over the pause"
 
@@ -536,66 +536,54 @@ def _alive(pid):
 _SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 
 
-def _writer(out, certs, gap, items=None):
-    """A child writing each certificate as the worker does (`<n>.sol`: the metrics line, then it), `gap` apart, then
-    hanging: a stalling solve. `items[n]` is the n-th solution's item count (default n + 1)."""
+def _writer(certs, gap, items=None, then="time.sleep(30)"):
+    """A child sending its pid, then each certificate as a frame as the worker does, `gap` apart, then running `then`
+    (by default hanging: a stalling solve). `items[n]` is the n-th solution's item count (default n + 1)."""
     items = items or list(range(1, len(certs) + 1))
-    return [sys.executable, "-c", f"import json,os,time\nout=r'{out}'\n"
-            f"open(os.path.join(out,f'{{os.getpid()}}.pid'),'w').close()\n"
-            f"for n,(c,k) in enumerate(zip({certs!r},{items!r}),1):\n"
-            f"    open(os.path.join(out,f'{{n}}.tmp'),'w').write(json.dumps({{'Solution':{{'NumberOfItems':k}}}})+chr(10)+c)\n"
-            f"    os.rename(os.path.join(out,f'{{n}}.tmp'),os.path.join(out,f'{{n}}.sol'))\n"
-            f"    time.sleep({gap})\ntime.sleep(30)"]
+    return [sys.executable, "-c", f"import json,os,sys,time\nF={worker.FRAME!r}\n"
+            f"print(F+json.dumps({{'pid':os.getpid()}}),flush=True)\n"
+            f"for c,k in zip({certs!r},{items!r}):\n"
+            f"    print(F+json.dumps({{'metrics':{{'Solution':{{'NumberOfItems':k}}}},'certificate':c}}),flush=True)\n"
+            f"    time.sleep({gap})\n{then}"]
 
 
-def _watch(cmd_for, **p):
+def _watch(cmd, job="{}", **p):
     seen = []
-    with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp)
-        t0 = time.monotonic()
-        code, _, found = child.run(cmd_for(out), out, pk.Nesting.Options(**p), seen.append)
-        return code, found and found[0], time.monotonic() - t0, [f[0] for f in seen]
+    t0 = time.monotonic()
+    code, _, found = child.run(cmd, job, pk.Nesting.Options(**p), seen.append)
+    return code, found and found["certificate"], time.monotonic() - t0, [f["certificate"] for f in seen]
 
 
 def test_watchdog():
-    code, text, t, _ = _watch(lambda o: _SLEEP, first_solution_timeout=1.0)
+    code, text, t, _ = _watch(_SLEEP, first_solution_timeout=1.0)
     assert code == 0 and text is None and t < 5, "a wedged solve stops at first_solution_timeout"
 
     certs = [f"layout {i}" for i in range(3)]
-    code, text, t, seen = _watch(lambda o: _writer(o, certs, 0.3), stall_timeout=1.5)
+    code, text, t, seen = _watch(_writer(certs, 0.3), stall_timeout=1.5)
     assert code == 0 and text == certs[-1] and 1.5 <= t < 6 and seen == certs, "each new layout, last one kept"
 
-    _, _, t, seen = _watch(lambda o: _writer(o, ["same"] * 8, 0.3), stall_timeout=1.0)
+    _, _, t, seen = _watch(_writer(["same"] * 8, 0.3), stall_timeout=1.0)
     assert t < 2.5 and len(seen) == 1, "rewrites of one layout (bound updates) are not progress"
 
-    _, text, _, seen = _watch(lambda o: _writer(o, ["empty", "layout"], 1.6, items=[0, 5]), stall_timeout=1.0)
+    _, text, _, seen = _watch(_writer(["empty", "layout"], 1.6, items=[0, 5]), stall_timeout=1.0)
     assert text == "layout" and seen == ["layout"], "the empty starting solution started the stall clock"
 
-    with tempfile.TemporaryDirectory() as tmp:  # Windows: a scanner holding a fresh file made the read raise
-        out, real, calls = Path(tmp), Path.read_text, []
-        (out / "1.sol").write_text('{"Solution": {"NumberOfItems": 1}}\nheld')
+    half = worker.FRAME + '{"metrics": {"Solution": {"NumberOfItems": 2}}, "certif'
+    for then in ("", ";sys.stdout.flush();time.sleep(30)"):  # the child ends mid-frame, or is killed there
+        _, text, _, seen = _watch(_writer(["whole"], 0, then=f"sys.stdout.write({half!r}){then}"), stall_timeout=1)
+        assert text == "whole" and seen == ["whole"], "a frame cut off mid-line counted"
 
-        def held_once(self, *args, **kwargs):
-            calls.append(self.name)
-            if len(calls) == 1:
-                raise PermissionError(13, "held open")
-            return real(self, *args, **kwargs)
-        Path.read_text = held_once
-        try:
-            latest = child.Latest(out)
-            first, found = latest(), latest()
-        finally:
-            Path.read_text = real
-        assert first is None and found and found[0] == "held", "a held file waits for the next poll, never raises"
+    pid = worker.FRAME + json.dumps({"pid": 0})
+    frame = worker.FRAME + json.dumps({"metrics": {"Solution": {"NumberOfItems": 1}}, "certificate": "layout"})
+    noisy = [sys.executable, "-c", f"print({pid!r});print('upstream says');print('no newline',end='');print({frame!r});"
+             "print('{}')"]
+    code, log, found = child.run(noisy, "", pk.Nesting.Options(), None)
+    assert code == 0 and found["certificate"] == "layout", "a frame behind other output on its line was lost"
+    assert log == "upstream says\nno newline{}\n", f"other stdout is the log, frames are not: {log!r}"
 
-    with mock.patch.object(worker.time, "sleep"), mock.patch.object(worker.os, "rename") as rename:
-        rename.side_effect = [PermissionError(13, "held open"), PermissionError(13, "held open"), None]
-        worker._rename("1.tmp", "1.sol")
-        assert rename.call_count == 3, "a held temporary file is renamed once it is let go"
-        rename.side_effect = PermissionError(13, "held open")
-        with raises(PermissionError):
-            worker._rename("1.tmp", "1.sol")
-    print("   watchdog: first/stall stops, each new layout once, bound rewrites, the empty start, held files")
+    code, _, _, _ = _watch([sys.executable, "-c", "raise SystemExit(3)"], job="x" * 10**7)
+    assert code == 3, "a child that died before reading its job"
+    print("   watchdog: first/stall stops, each new layout once, bound rewrites, the empty start, cut frames, the log")
 
 
 if __name__ == "__main__":

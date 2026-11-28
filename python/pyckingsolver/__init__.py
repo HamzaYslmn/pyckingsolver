@@ -25,4 +25,4 @@ from pyckingsolver.rectangles import GuillotineCutting, RectanglePacking
 
 __all__ = ["BarCutting", "BoxPacking", "BoxStacking", "Cancelled", "GuillotineCutting", "LeftoverValueType",
            "Nesting", "Objective", "RectanglePacking", "Result", "shapes"]
-__version__ = "1.0.4"
+__version__ = "1.0.5"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.5
+
+A solve no longer touches the disk. This replaces 1.0.4's hand-off through a temporary folder (instance,
+calls and parameters files, a `<n>.sol` file per new best renamed into place, a `<pid>.pid` file) and with
+it every retry for a file a virus scanner holds. The job goes to the child as one JSON document on its
+stdin; the child sends its pid and each new best as one-line frames on its stdout, and the parent keeps the
+newest in memory. `Result.save()` is the only write, unchanged. No option or API change.
+
 ## 1.0.4
 
 Fix: in 1.0.3 too, a virus scanner or indexer holding a fresh solution file as the child renamed it into place

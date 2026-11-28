@@ -5,14 +5,17 @@ A child, not this process: a solver crash cannot take the caller down, and a sta
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
+
+from pyckingsolver._wrappers.worker import FRAME
 
 _POLL = 0.05  # seconds: a kill lands at most this late
 LONGEST_PAUSE = 24 * 3600  # seconds in all, added to the child's own time limit: its clock runs on while it is frozen
@@ -34,13 +37,9 @@ class ChildParameters:
 class Pause:
     """Keeps the child frozen while `event` is set, and tells the time without its pauses."""
 
-    def __init__(self, event, out: Path):
+    def __init__(self, event, out: Stdout):
         self._event, self._out = event, out
         self._frozen, self._idle, self._tick = False, 0.0, time.monotonic()
-
-    def pid(self) -> int | None:
-        """The solver's, once the child is about to call `optimize`."""
-        return next((int(f.stem) for f in self._out.glob("*.pid")), None)
 
     def now(self) -> float:
         """Freeze or thaw the child to match the event → `time.monotonic()` less the time it stood still."""
@@ -48,7 +47,7 @@ class Pause:
         if self._frozen:
             self._idle += now - self._tick
         self._tick, wanted = now, self._event.is_set()
-        if wanted != self._frozen and (pid := self.pid()) and _set_frozen(pid, wanted):
+        if wanted != self._frozen and (pid := self._out.pid) and _set_frozen(pid, wanted):
             self._frozen = wanted
         return now - self._idle
 
@@ -69,69 +68,83 @@ def _set_frozen(pid: int, frozen: bool) -> bool:
     return status == 0
 
 
-class Latest:
-    """The newest solution the child wrote (`<n>.sol`, renamed into place whole: the metrics on its first line, the
-    certificate after). A poll is one directory listing; a file is read only when a newer one appears, and the older
-    ones are deleted then (here, not in the child: a delete failing on Windows must not end the solve)."""
+class Stdout:
+    """The child's stdout, drained by one thread: the solver's pid (sent once the child is about to call `optimize`),
+    the newest whole frame (kept raw, parsed only when asked for) and every other line as the log."""
 
-    def __init__(self, out: Path):
-        self.out, self.n, self.found = out, 0, None
+    def __init__(self, stream):
+        self.pid: int | None = None
+        self._log: list[str] = []
+        self._raw = self._parsed = self._found = None
+        self._thread = threading.Thread(target=self._drain, args=(stream,), daemon=True)
+        self._thread.start()
 
-    def __call__(self, tries: int = 1) -> tuple[str, dict] | None:
-        """`tries`: reads of a held file, `_POLL` apart, before keeping the last solution read (the next poll retries)."""
-        numbers = [int(f.stem) for f in self.out.glob("*.sol")]
-        n = max(numbers, default=0)
-        if n > self.n:
-            for left in range(tries, 0, -1):  # Windows: a virus scanner or indexer can hold a fresh file for seconds
-                try:
-                    metrics, cert = (self.out / f"{n}.sol").read_text(encoding="utf-8").split("\n", 1)
-                    self.found = cert, json.loads(metrics)
-                    break
-                except PermissionError:
-                    if left == 1:
-                        return self.found
-                    time.sleep(_POLL)
-            for old in numbers:
-                if old < n:
-                    try:
-                        (self.out / f"{old}.sol").unlink(missing_ok=True)
-                    except OSError:  # held open the same way: the temporary folder goes at the end anyway
-                        pass
-            self.n = n
-        return self.found
+    def _drain(self, stream) -> None:
+        for line in stream:
+            text, _, frame = line.partition(FRAME)
+            if text:
+                self._log.append(text)  # also upstream's output a frame landed behind on the same line
+            if not frame.endswith("\n"):
+                continue  # no frame, or one cut off by a kill
+            if self.pid is None:
+                self.pid = json.loads(frame)["pid"]
+            else:
+                self._raw = frame
+
+    def newest(self) -> dict[str, Any] | None:
+        """The newest whole solution frame: `{"metrics": ..., "certificate": ...}`, None before the first."""
+        raw = self._raw
+        if raw is not self._parsed:
+            self._parsed = raw
+            try:
+                self._found = json.loads(raw)
+            except ValueError:  # cut into by upstream's own output to stdout: the last frame that parsed stands
+                pass
+        return self._found
+
+    def wait(self) -> str:
+        """Wait for the stream to end (every process holding it gone, a venv launcher's child too) → the log."""
+        self._thread.join()
+        return "".join(self._log)
 
 
-def run(cmd, out: Path, p, on_new) -> tuple[int, str, Any]:
-    """Run the child, which writes to `out`, under `p`'s limits → (exit code, log, last solution). A deliberate stop
-    (stall, first-solution timeout, deadline) reports 0 and the last solution read. Progress is a new certificate
+def run(cmd, job: str, p, on_new) -> tuple[int, str, dict[str, Any] | None]:
+    """Run the child on `job` (its stdin) under `p`'s limits → (exit code, log, last solution frame). A deliberate stop
+    (stall, first-solution timeout, deadline) reports 0 and the last solution seen. Progress is a new certificate
     holding items: upstream reports an empty starting solution at once, and a rewrite of the same layout (the final
     write after a bound update) is not progress either."""
-    latest = Latest(out)
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace")
+    out = Stdout(proc.stdout)
     pause = Pause(p.pause, out) if p.pause is not None else None
     clock = pause.now if pause else time.monotonic
     deadline = p.time_limit + (0 if pause else 30)  # without a pause the child stops itself
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                            errors="replace")
     start = last_change = clock()
     seen = None
     try:
+        with contextlib.suppress(OSError):  # a child that died before reading it: its exit code and log say why
+            proc.stdin.write(job)
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
         while True:
             try:
-                log, _ = proc.communicate(timeout=_POLL)
-                final = latest(tries=100) if not proc.returncode else seen  # no next poll: wait up to 5 s
-                if on_new and _has_items(final) and (seen is None or final[0] != seen[0]):
-                    on_new(final)
-                return proc.returncode, log, final
+                proc.wait(timeout=_POLL)
             except subprocess.TimeoutExpired:
                 pass
+            else:
+                log = out.wait()  # every frame the child sent is in
+                final = out.newest()
+                if on_new and _has_items(final) and (seen is None or final["certificate"] != seen["certificate"]):
+                    on_new(final)
+                return proc.returncode, log, final
             if p.cancel is not None and p.cancel.is_set():
                 raise Cancelled("optimize cancelled")
             now = clock()
-            if pause and not seen and pause.pid() is None:
+            if pause and not seen and out.pid is None:
                 start = now  # the limit kept here starts with the child's `optimize`
-            found = latest()
+            found = out.newest()
             found = found if _has_items(found) else None
-            if found and (seen is None or found[0] != seen[0]):
+            if found and (seen is None or found["certificate"] != seen["certificate"]):
                 seen, last_change = found, now
                 if on_new:
                     on_new(found)
@@ -140,14 +153,14 @@ def run(cmd, out: Path, p, on_new) -> tuple[int, str, Any]:
             limit = p.stall_timeout if seen else p.first_solution_timeout
             if (limit is not None and now - last_change > limit) or now - start > deadline:
                 proc.kill()
-                proc.communicate()
+                out.wait()
                 return 0, "", seen
     except BaseException:
         if proc.poll() is None:  # never leave the child running behind an error or Ctrl+C
             proc.kill()
-            proc.communicate()
+            out.wait()
         raise
 
 
 def _has_items(found) -> bool:
-    return bool(found and found[1].get("Solution", {}).get("NumberOfItems"))
+    return bool(found and found["metrics"].get("Solution", {}).get("NumberOfItems"))

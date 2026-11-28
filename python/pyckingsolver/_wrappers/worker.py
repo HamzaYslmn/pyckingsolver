@@ -1,19 +1,20 @@
 """The child process of a solve: upstream's own module, nothing else imported (it starts once per solve).
 
-    python -P worker.py <problem> <calls.json> <parameters.json> <out_dir>
+    python -X utf8 -P worker.py  < {"problem", "instance", "calls", "parameters"}
 
-Runs the builder calls (`solve.py`: a `read` of the instance JSON first, for the JSON problems), sets every
-given parameter by its name, and writes each new best solution as one `<n>.sol`: `output.to_json()` plus
-`IsProvenOptimal` on its first line, upstream's certificate after. It is written under a temporary name and renamed to
-a name never used before, so the parent never meets a half-written file, and never one it holds open (Windows refuses
-to replace those).
+Reads the job from stdin, reads the instance JSON (None when the calls build it all), runs the builder calls, sets
+every given parameter by its name, and writes frames on stdout, each one line: its pid just before `optimize`, then
+each new best as `{"metrics": output.to_json() plus IsProvenOptimal, "certificate": upstream's certificate}`. Nothing
+touches the disk.
 """
 
 import importlib
+import io
 import json
 import os
 import sys
-import time
+
+FRAME = "<pyckingsolver> "  # starts a frame; any other stdout (upstream's own, at a verbosity_level) is log
 
 
 def _decode(module, value):
@@ -36,48 +37,31 @@ def _set(module, target, values: dict) -> None:
             setattr(target, name, value)
 
 
-def _rename(tmp: str, name: str) -> None:
-    """Windows: a virus scanner can hold a fresh file and refuse its rename. Retried for up to 5 s, as long as the
-    parent's final read waits, then raised."""
-    for _ in range(99):
-        try:
-            os.rename(tmp, name)
-            return
-        except PermissionError:
-            time.sleep(0.05)
-    os.rename(tmp, name)  # the 100th try raises
-
-
-def main(problem: str, calls_path: str, parameters_path: str, out: str) -> None:
-    module = importlib.import_module(f"packingsolver.{problem}")
+def main() -> None:
+    job = json.load(sys.stdin)
+    module = importlib.import_module(f"packingsolver.{job['problem']}")
     builder = module.InstanceBuilder()
-    with open(calls_path, encoding="utf-8") as f:
-        calls = _decode(module, json.load(f))
-    for name, args, kwargs in calls:
+    if job["instance"] is not None:
+        builder.read(io.StringIO(json.dumps(job["instance"])))
+    for name, args, kwargs in _decode(module, job["calls"]):
         getattr(builder, name)(*args, **kwargs)
     instance = builder.build()
     parameters = module.OptimizeParameters()
-    with open(parameters_path, encoding="utf-8") as f:
-        _set(module, parameters, json.load(f))
-    count = 0
+    _set(module, parameters, job["parameters"])
 
-    def write(output) -> None:
-        nonlocal count
-        count += 1
-        data = output.to_json()
-        data["IsProvenOptimal"] = output.is_proven_optimal()
-        base = os.path.join(out, str(count))
-        with open(base + ".tmp", "w", encoding="utf-8") as f:
-            f.write(json.dumps(data) + "\n")
-            output.solution.write(f)
-        _rename(base + ".tmp", base + ".sol")
+    def send(output) -> None:
+        metrics = output.to_json()
+        metrics["IsProvenOptimal"] = output.is_proven_optimal()
+        certificate = io.StringIO()
+        output.solution.write(certificate)
+        print(FRAME + json.dumps({"metrics": metrics, "certificate": certificate.getvalue()}), flush=True)
 
-    parameters.new_solution_callback = write
-    # For a pause, written here because `optimize` starts upstream's clock. A Windows venv's python is a launcher:
+    parameters.new_solution_callback = send
+    # For a pause, sent here because `optimize` starts upstream's clock. A Windows venv's python is a launcher:
     # the parent knows another pid.
-    open(os.path.join(out, f"{os.getpid()}.pid"), "w").close()
-    write(module.optimize(instance, parameters))  # the final output: bounds and optimality settled
+    print(FRAME + json.dumps({"pid": os.getpid()}), flush=True)
+    send(module.optimize(instance, parameters))  # the final output: bounds and optimality settled
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:5])
+    main()

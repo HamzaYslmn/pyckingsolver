@@ -1,7 +1,7 @@
 # pyckingsolver: Agent Knowledge
 
 Packing and cutting from Python on [fontanf/packingsolver](https://github.com/fontanf/packingsolver).
-Wrapper `1.0.4`; solver `packingsolver==0.1.1396` from PyPI (upstream `3b545e55`).
+Wrapper `1.0.5`; solver `packingsolver==0.1.1396` from PyPI (upstream `3b545e55`).
 
 ## Design
 
@@ -14,7 +14,7 @@ Wrapper `1.0.4`; solver `packingsolver==0.1.1396` from PyPI (upstream `3b545e55`
 - **Jobs own the wire** (`job.py`): no mirror of upstream's modules. A job writes upstream's instance JSON or
   records builder calls itself, parses the certificate rows straight into its `Placed*` objects, and fixes
   upstream's traps in one hook (`Job._workarounds`) that reads the instance data, so files from `load()` are
-  covered. `_wrappers/` is the plumbing: `solve.py` (files for the child, `encode`, `native`, `Output`),
+  covered. `_wrappers/` is the plumbing: `solve.py` (the job for the child, `encode`, `native`, `Output`),
   `child.py` (the watch: limits, pause, kill), `worker.py` (the child), `options.py` (each problem's
   `OptimizeParameters` / `ReductionParameters`, explicit field lists, public as `Job.Options`; the drift
   test checks both ways).
@@ -29,17 +29,20 @@ Wrapper `1.0.4`; solver `packingsolver==0.1.1396` from PyPI (upstream `3b545e55`
 - irregular, box, onedimensional (`Nesting`, `BoxPacking`, `BarCutting`) write upstream's instance JSON; a
   method the JSON has no key for goes in `builder_calls`, run after the read (upstream's reader skips the
   key). rectangle, rectangleguillotine, boxstacks (`_calls_only`) record every call. Upstream needs each
-  wire for some features, so no problem moves from one to the other. The child gets one call list either way.
+  wire for some features, so no problem moves from one to the other. The child gets the instance (or null)
+  and one call list either way; a `read` call from `load()` keeps the user's file path.
 - Enums cross as `{"__enum__": class, "member": name}`: a list default is empty, so no type can be inferred.
   The enum class names must stay upstream's (`LeftoverMode` nested in each job keeps its `__name__`).
 - Upstream reads a bin without holes: a bin's holes go as defects. Arcs are polylined to 64-gons on the
   way back (`ARC_SEGMENTS`). Box and bar lengths are int64: fractions are refused, never truncated.
-- The child runs `python -P worker.py` (stdlib plus `packingsolver` only, ~120 ms per solve). Files are
-  written under a temporary name then renamed (Windows refuses to replace an open file). Upstream reports
-  an empty start at once; progress is a new certificate that holds items.
-- Pause freezes the child (`SIGSTOP`, `NtSuspendProcess`); the pid comes from `<pid>.pid` because a Windows
-  venv `python` is a launcher. Upstream's clock runs on while frozen, so the child gets `time_limit` + 24 h
-  and the parent keeps the time. Measured: pauses leave results within run-to-run spread.
+- Nothing but `Result.save()` touches the disk. The child (`python -X utf8 -P worker.py`, stdlib plus
+  `packingsolver` only, ~120 ms per solve) reads the job as one JSON document on stdin and answers in
+  one-line frames behind `FRAME` on stdout: its pid, then each new best. Other output is the log. One reader
+  thread keeps the newest whole frame, parsed when a poll asks; a line cut off by a kill counts for nothing.
+  Upstream reports an empty start at once; progress is a new certificate that holds items.
+- Pause freezes the child (`SIGSTOP`, `NtSuspendProcess`); the pid comes from the child's first frame
+  because a Windows venv `python` is a launcher. Upstream's clock runs on while frozen, so the child gets
+  `time_limit` + 24 h and the parent keeps the time. Measured: pauses leave results within run-to-run spread.
 
 ## Upstream traps (at the pin)
 
