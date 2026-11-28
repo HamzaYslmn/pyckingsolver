@@ -82,11 +82,21 @@ class Latest:
         n = max(numbers, default=0)
         if n > self.n:
             cert, data = self.out / f"{n}.cert", self.out / f"{n}.json"
-            self.found = cert.read_text(encoding="utf-8"), json.loads(data.read_text(encoding="utf-8"))
+            for tries in range(20):  # Windows: a virus scanner or indexer can hold a fresh file for a moment
+                try:
+                    self.found = cert.read_text(encoding="utf-8"), json.loads(data.read_text(encoding="utf-8"))
+                    break
+                except PermissionError:
+                    if tries == 19:
+                        raise
+                    time.sleep(_POLL)
             for old in numbers:
                 if old < n:
                     for f in (self.out / f"{old}.cert", self.out / f"{old}.json"):
-                        f.unlink(missing_ok=True)
+                        try:
+                            f.unlink(missing_ok=True)
+                        except OSError:  # held open the same way: the temporary folder goes at the end anyway
+                            pass
             self.n = n
         return self.found
 

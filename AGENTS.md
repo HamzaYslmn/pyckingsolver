@@ -1,7 +1,7 @@
 # pyckingsolver: Agent Knowledge
 
 Packing and cutting from Python on [fontanf/packingsolver](https://github.com/fontanf/packingsolver).
-Wrapper `1.0.0`; solver `packingsolver==0.1.1391` from PyPI (upstream `bf3a79c8`).
+Wrapper `1.0.1`; solver `packingsolver==0.1.1395` from PyPI (upstream `2e388626`).
 
 ## Design
 

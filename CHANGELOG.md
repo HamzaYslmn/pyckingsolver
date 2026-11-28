@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+Solver: `packingsolver==0.1.1395` (upstream `2e388626`). Upstream's irregular HiGHS solves (anchor,
+separation model, relative-position tree search) run on one thread instead of building a thread pool per
+solve; columngenerationsolver and mathoptsolverscmake bumped. No option or API change.
+
+Fix: on Windows a solve could die with `PermissionError` when a virus scanner or indexer held a fresh
+solution file open as the watcher read it (2 of about 52 nests). The read now retries for up to 1 s, and
+removing an old solution file that is held open no longer raises.
+
 ## 1.0.0
 
 A fresh start: six jobs with one plain vocabulary (`Nesting`, `RectanglePacking`, `GuillotineCutting`,

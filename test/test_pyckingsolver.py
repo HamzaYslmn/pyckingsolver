@@ -570,7 +570,24 @@ def test_watchdog():
 
     _, text, _, seen = _watch(lambda o: _writer(o, ["empty", "layout"], 1.6, items=[0, 5]), stall_timeout=1.0)
     assert text == "layout" and seen == ["layout"], "the empty starting solution started the stall clock"
-    print("   watchdog: first/stall stops, each new layout once, bound rewrites and the empty start ignored")
+
+    with tempfile.TemporaryDirectory() as tmp:  # Windows: a scanner holding a fresh file made the read raise
+        out, real, calls = Path(tmp), Path.read_text, []
+        (out / "1.cert").write_text("held")
+        (out / "1.json").write_text('{"Solution": {"NumberOfItems": 1}}')
+
+        def held_once(self, *args, **kwargs):
+            calls.append(self.name)
+            if len(calls) == 1:
+                raise PermissionError(13, "held open")
+            return real(self, *args, **kwargs)
+        Path.read_text = held_once
+        try:
+            found = child.Latest(out)()
+        finally:
+            Path.read_text = real
+        assert found and found[0] == "held", "a file held open for a moment is read on the retry"
+    print("   watchdog: first/stall stops, each new layout once, bound rewrites, the empty start and a held file")
 
 
 if __name__ == "__main__":
