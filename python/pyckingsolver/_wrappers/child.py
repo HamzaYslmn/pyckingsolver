@@ -77,18 +77,19 @@ class Latest:
     def __init__(self, out: Path):
         self.out, self.n, self.found = out, 0, None
 
-    def __call__(self) -> tuple[str, dict] | None:
+    def __call__(self, tries: int = 1) -> tuple[str, dict] | None:
+        """`tries`: reads of a held file, `_POLL` apart, before keeping the last solution read (the next poll retries)."""
         numbers = [int(f.name[:-5]) for f in self.out.glob("*.json") if f.name[:-5].isdigit()]
         n = max(numbers, default=0)
         if n > self.n:
             cert, data = self.out / f"{n}.cert", self.out / f"{n}.json"
-            for tries in range(20):  # Windows: a virus scanner or indexer can hold a fresh file for a moment
+            for left in range(tries, 0, -1):  # Windows: a virus scanner or indexer can hold a fresh file for seconds
                 try:
                     self.found = cert.read_text(encoding="utf-8"), json.loads(data.read_text(encoding="utf-8"))
                     break
                 except PermissionError:
-                    if tries == 19:
-                        raise
+                    if left == 1:
+                        return self.found
                     time.sleep(_POLL)
             for old in numbers:
                 if old < n:
@@ -118,7 +119,7 @@ def run(cmd, out: Path, p, on_new) -> tuple[int, str, Any]:
         while True:
             try:
                 log, _ = proc.communicate(timeout=_POLL)
-                final = latest() if not proc.returncode else seen
+                final = latest(tries=100) if not proc.returncode else seen  # no next poll: wait up to 5 s
                 if on_new and _has_items(final) and (seen is None or final[0] != seen[0]):
                     on_new(final)
                 return proc.returncode, log, final

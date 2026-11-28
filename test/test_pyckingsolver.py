@@ -583,10 +583,11 @@ def test_watchdog():
             return real(self, *args, **kwargs)
         Path.read_text = held_once
         try:
-            found = child.Latest(out)()
+            latest = child.Latest(out)
+            first, found = latest(), latest()
         finally:
             Path.read_text = real
-        assert found and found[0] == "held", "a file held open for a moment is read on the retry"
+        assert first is None and found and found[0] == "held", "a held file waits for the next poll, never raises"
     print("   watchdog: first/stall stops, each new layout once, bound rewrites, the empty start and a held file")
 
 

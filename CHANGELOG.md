@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.0.2
+## 1.0.3
+
+Fix: 1.0.1's retry gave up after 1 s and raised, and a Windows CI runner held a solution file longer while
+the child was paused. A held file now never ends the solve: the watcher keeps the last solution read and
+tries again on its next poll, and the final read after the child exits waits up to 5 s.
+
+## 1.0.2 (tagged, never published: its Windows CI run hit the fix above)
 
 Solver: `packingsolver==0.1.1396` (upstream `3b545e55`). columngenerationsolver bumped: its limited
 discrepancy search takes a stop factor instead of an on/off automatic stop, and upstream sets the factor
