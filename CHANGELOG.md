@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+Solver: `packingsolver==0.1.1396` (upstream `3b545e55`). columngenerationsolver bumped: its limited
+discrepancy search takes a stop factor instead of an on/off automatic stop, and upstream sets the factor
+that matches the old stop, so the column generations stop as before. No option or API change.
+
 ## 1.0.1
 
 Solver: `packingsolver==0.1.1395` (upstream `2e388626`). Upstream's irregular HiGHS solves (anchor,
