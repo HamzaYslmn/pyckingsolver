@@ -28,9 +28,6 @@ class Rotation(str, enum.Enum):
     """Placed x=height, y=length, z=width."""
 
 
-_UPRIGHT = [Rotation.XYZ, Rotation.YXZ]  # turned about the vertical only
-
-
 @dataclass
 class PlacedBox:
     """A box where the solver put it: its corner at (`x`, `y`, `z`), its size along x, y, z as placed (`length`,
@@ -77,7 +74,7 @@ class BoxPacking(Limits, CsvInput, Job):
     _result = ContainerResult
     Options = BoxOptions
     Rotation = Rotation
-    UPRIGHT = _UPRIGHT  # turned about the vertical only; list(Rotation) for all six ways
+    UPRIGHT = [Rotation.XYZ, Rotation.YXZ]  # turned about the vertical only; list(Rotation) for all six ways
 
     class LeftoverMode(str, enum.Enum):
         """The leftover's shape, for the `*WithLeftovers` objectives: the bin minus the used box."""
@@ -244,7 +241,7 @@ class BoxStacking(CsvDefects, Job):
         (different footprints: different groups). `nesting_height`: how far the next box sinks into it; `max_stack`:
         at most this many in its stack. Returns its index."""
         count = self._count(count, keys)
-        return self._add_keys(self._add_item(length, width, height, rotations=_UPRIGHT if rotate else None,
+        return self._add_keys(self._add_item(length, width, height, rotations=BoxPacking.UPRIGHT if rotate else None,
                                              group_id=group, weight=weight, stackability_id=stack_group,
                                              nesting_height=nesting_height, maximum_stackability=max_stack,
                                              maximum_weight_above=max_weight_above, profit=value,

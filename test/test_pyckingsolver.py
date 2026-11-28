@@ -8,7 +8,6 @@ import dataclasses
 import enum
 import importlib
 import io
-import itertools
 import json
 import math
 import os
@@ -19,7 +18,7 @@ import threading
 import time
 import typing
 import unittest
-from itertools import combinations
+from itertools import combinations, product
 from pathlib import Path
 from unittest import mock
 
@@ -159,6 +158,7 @@ def test_rectangles_bars_boxes():
     result = job.solve(**QUICK)
     pieces = parts(result, "bars", "pieces")
     assert len(result.bars) == 3 and sorted(p.key for p in pieces) == ["post"] * 7 + ["rail"] * 2, result
+    assert result.proven_optimal, result
     assert all(p.length == {"post": 1500, "rail": 2900}[p.key] for p in pieces)
     assert all(sum(p.length for p in bar.pieces) <= 6000 and bar.stock == "6m" for bar in result.bars)
     for bar in result.bars:
@@ -207,14 +207,7 @@ def test_box_and_bar_rules():
     for fraction in (lambda: job.add_box(5.5, 5, 5), lambda: pk.BarCutting().add_piece(2.5)):
         with raises(ValueError):  # never truncated on the way
             fraction()
-
-    job = pk.BarCutting()
-    job.add_bar(6000, count=10)
-    job.add_piece(1500, count=7)
-    job.add_piece(2900, count=2)
-    result = job.solve(time_limit=5)
-    assert len(parts(result, "bars", "pieces")) == 9 and len(result.bars) == 3 and result.proven_optimal, result
-    print("   box: rotations and min_count honoured, fractions refused; bars: 9 pieces in 3 bars, proven optimal")
+    print("   box: rotations and min_count honoured, fractions refused")
 
 
 def test_guillotine_and_stacks():
@@ -410,7 +403,7 @@ def test_leftovers():
                                                              j.add_part(box(0, 0, 60, 40), count=3)), 3),
             (pk.BoxPacking, packingsolver.box, lambda j: (j.add_container(10, 10, 10, count=2),
                                                           j.add_box(5, 5, 5, count=9)), 9)):
-        for mode, value_type in itertools.product(job_cls.LeftoverMode, pk.LeftoverValueType):
+        for mode, value_type in product(job_cls.LeftoverMode, pk.LeftoverValueType):
             job = job_cls(pk.Objective.VariableSizedBinPackingWithLeftovers, leftover=mode, leftover_value=value_type)
             add(job)
             builder = upstream.InstanceBuilder()

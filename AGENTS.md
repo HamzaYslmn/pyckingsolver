@@ -20,7 +20,8 @@ Wrapper `1.0.5`; solver `packingsolver==0.1.1396` from PyPI (upstream `3b545e55`
   test checks both ways).
 - Keys: `Job._keys[item_type_id]` holds one key per copy; `_read` hands them out in certificate order and
   expands a bin with `copies=k` into k pieces. Pins and types read from files are `_Same` (one key for all,
-  never unplaced).
+  never unplaced); file types are padded in only when a later type is added, and a type or bin with no entry
+  comes back with no key and its index as its stock key.
 - Placed sizes come from the certificates (box `LX,LY,LZ`, bar `LX`, irregular placed shapes), never
   recomputed from a type and a rotation.
 

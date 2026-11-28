@@ -143,13 +143,12 @@ def run(cmd, job: str, p, on_new) -> tuple[int, str, dict[str, Any] | None]:
             if pause and not seen and out.pid is None:
                 start = now  # the limit kept here starts with the child's `optimize`
             found = out.newest()
-            found = found if _has_items(found) else None
-            if found and (seen is None or found["certificate"] != seen["certificate"]):
-                seen, last_change = found, now
-                if on_new:
-                    on_new(found)
-            elif found:
-                seen = found  # same layout, fresher bounds
+            if _has_items(found):
+                if seen is None or found["certificate"] != seen["certificate"]:
+                    last_change = now
+                    if on_new:
+                        on_new(found)
+                seen = found  # also a rewrite of the same layout: fresher bounds
             limit = p.stall_timeout if seen else p.first_solution_timeout
             if (limit is not None and now - last_change > limit) or now - start > deadline:
                 proc.kill()

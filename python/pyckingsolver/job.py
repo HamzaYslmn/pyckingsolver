@@ -1,11 +1,5 @@
 """What every job shares: the objectives, the wire to upstream, `solve()`, the result, and your keys handed back onto
-the placements.
-
-One vocabulary for all six jobs: 2D sizes are `width` (along x) and `height` (along y); 3D sizes are `length` (x),
-`width` (y) and `height` (z); positions are `x`, `y`, `z`. Stock and things placed take `count`, `min_count`,
-`cost` / `value` and `key`. A job's `add_*` methods return the index other methods take. Every choice is an enum
-member, named as upstream names it (`pk.Objective.Knapsack`, `pk.Nesting.LeftoverMode.BottomLeft`), never a string.
-"""
+the placements. A job's `add_*` methods return the index other methods take."""
 
 from __future__ import annotations
 
@@ -142,8 +136,8 @@ class Result:
     """What `solve()` found: the stock used (named by the job: `sheets`, `plates`, `bars`, `containers`, `trucks`),
     one entry per physical piece, the `unplaced` keys, and the numbers. False when nothing was found."""
 
-    def __init__(self, output: Output, used: list, unplaced: list, certificate: str | None, saved: Callable[..., str]):
-        self._used, self.unplaced, self._certificate, self._saved = used, unplaced, certificate, saved
+    def __init__(self, output: Output, used: list, unplaced: list, saved: Callable[[str | None], str]):
+        self._used, self.unplaced, self._certificate, self._saved = used, unplaced, output.certificate, saved
         self.metrics: dict[str, Any] = output.metrics  # upstream's numbers: the bounds, every metric under "Solution"
         self.time: float = self.metrics.get("Time", 0.0)
         self.proven_optimal: bool = self.metrics.get("IsProvenOptimal", False)
@@ -172,12 +166,9 @@ class SheetResult(Result):
 
 
 class Job:
-    """The base of the six jobs, and their wire to upstream's `packingsolver.<_problem>`. irregular, box and
-    onedimensional send upstream's instance JSON (`_data`), plus under `builder_calls` the calls it has no key for, run
-    after the read (upstream's reader skips that key). rectangle, rectangleguillotine and boxstacks (`_calls_only`)
-    send every call, recorded under `builder_calls`. Subclasses give `_problem`, `Options`, `objectives` (the
-    `Objective` members upstream solves for it), `_result`, and `_piece(rows, stock_key, take)` for one bin of the
-    certificate as `_bins` reads it (upstream's CSV by default)."""
+    """The base of the six jobs and their wire to upstream's `packingsolver.<_problem>`: its instance JSON (`_data`)
+    plus the `builder_calls` it has no key for, or with `_calls_only` every call. Subclasses give `_problem`,
+    `Options`, `objectives`, `_result`, and `_piece(rows, stock_key, take)` for one bin as `_bins` reads it."""
     _problem: str
     _calls_only = False
     _section: str | None = None  # the JSON object holding the `set_*` keys, when not the top level
@@ -211,7 +202,6 @@ class Job:
             job._data = data
             if job._section:
                 data.setdefault(job._section, {})
-        job._sync()
         return job
 
     def solve(self, time_limit: float = math.inf, *, idle_limit: float | None = None,
@@ -296,7 +286,7 @@ class Job:
         used = [self._piece(rows, self._stock_key(bin_type_id), take)
                 for bin_type_id, copies, rows in self._bins(output.certificate) for _ in range(copies)]
         unplaced = [k for keys, feed in zip(self._keys, feeds) if not isinstance(keys, _Same) for k in feed]
-        return self._result(output, used, unplaced, output.certificate, self._saved)
+        return self._result(output, used, unplaced, self._saved)
 
     def _bins(self, certificate: str | None) -> list[tuple[int, int, list]]:
         """Upstream's CSV certificate (a header, then a `BIN` row and that bin's rows) → per bin: its type id, its
@@ -337,13 +327,8 @@ class Job:
         self._keys.append(list(keys) if keys is not None else [item_type_id if key is None else key] * count)
         return item_type_id
 
-    def _sync(self, upto: int | None = None) -> None:
-        """Types the job did not add itself (read from files) get no keys of their own; after a file read, `upto` is
-        every type the wire knows."""
-        if upto is None:
-            upto = len(self._sizes) if self._calls_only else len(self._data["item_types"])
-            bins = len(self._resources) if self._calls_only else len(self._data["bin_types"])
-            self._stock += list(range(len(self._stock), bins))
+    def _sync(self, upto: int) -> None:
+        """Types read from files, before `upto`, get no keys of their own."""
         self._keys += [_Same(None)] * (upto - len(self._keys))
 
     def _pin(self, item_type_id: int, key: Any) -> None:
@@ -390,7 +375,6 @@ class CsvInput:
         if job._calls_only:  # on the JSON wire the types read come after the JSON's, which keep their ids
             job._resources += [0] * _csv_rows(bins)
             job._sizes += [None] * _csv_rows(items)
-        job._sync()
         return job
 
 
