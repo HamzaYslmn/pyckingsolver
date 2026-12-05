@@ -1,6 +1,6 @@
 [project]
 name = "pyckingsolver"
-version = "1.0.6"
+version = "1.0.7"
 description = "Packing and cutting from Python, solved by PackingSolver: nesting any shapes, rectangles, guillotine cuts, bars, boxes and box stacks"
 requires-python = ">=3.13"
 readme = {file = "README.md", content-type = "text/markdown"}
@@ -29,7 +29,7 @@ classifiers = [
 ]
 dependencies = [
     "shapely>=2.0",
-    "packingsolver==0.1.1396",  # upstream's own module, one release per master commit: the solver pin
+    "packingsolver==0.1.1410",  # upstream's own module, one release per master commit: the solver pin
 ]
 
 [dependency-groups]

@@ -41,6 +41,8 @@ class Objective(str, enum.Enum):
     """Only check that everything fits."""
     BinPackingCuttingCost = "bin-packing-cutting-cost"
     """Guillotine: fewest plates, then the cheapest cuts."""
+    VariableSizedBinPackingCuttingCost = "variable-sized-bin-packing-cutting-cost"
+    """Upstream's bars with a cost per cutting pattern; no job takes it yet (it needs a pattern cost per bar)."""
 
 
 class OptimizationMode(str, enum.Enum):

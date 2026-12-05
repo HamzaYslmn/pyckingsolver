@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.7
+
+Solver: `packingsolver==0.1.1410` (upstream `1501aa9d`). Upstream merged its sequential single knapsack into
+the sequential value correction, so the options follow upstream's:
+
+- Removed (now a `TypeError` in `solve(**options)`): `use_sequential_single_knapsack`, every
+  `*_sequential_single_knapsack_subproblem_*` option (renamed `*_sequential_value_correction_subproblem_*`),
+  `sequential_value_correction_subproblem_tree_search[_maximal_spaces]_queue_size`, and in `BoxStacking`
+  `use_sequential_value_correction` and the three `many_item*` thresholds.
+- Added: `sequential_value_correction_initial_profit_relative_space_factor`,
+  `sequential_value_correction_maximum_number_of_iterations_without_improvement` and
+  `sequential_value_correction_minimum_fill_rate_spread`.
+
+Where upstream's auto-selection picked the sequential single knapsack (bin packing, leftovers), it now runs the
+sequential value correction. The tree searches with maximal spaces and periodic packing keep the better solutions
+they see on the way (Knapsack and Feasibility in `Nesting`). `Objective.VariableSizedBinPackingCuttingCost` is
+upstream's new objective for bars with a cost per cutting pattern; no job takes it yet.
+
 ## 1.0.6
 
 Leaner code, same results and options. `load()` no longer pads keys for a file's types up front (they are
